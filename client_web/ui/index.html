@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MODSYNC // 7 DAYS TO DIE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Иконки: один SVG-спрайт, дальше <use href="#i-..."> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="shell">
+
+  <!-- ── Боковое меню ─────────────────────────────────────────── -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">MS</div>
+      <div>
+        <div class="brand-name">MODSYNC</div>
+        <div class="brand-sub">7 DAYS TO DIE</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="home"><svg><use href="#i-home"/></svg><span data-i18n="nav_home"></span></button>
+      <button class="nav-item" data-page="mods"><svg><use href="#i-mods"/></svg><span data-i18n="nav_mods"></span><em id="nav-mods-badge" class="nav-badge hidden"></em></button>
+      <button class="nav-item" data-page="settings"><svg><use href="#i-settings"/></svg><span data-i18n="nav_settings"></span></button>
+      <button class="nav-item" data-page="log"><svg><use href="#i-log"/></svg><span data-i18n="nav_log"></span></button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div id="p2p-status" class="p2p-pill"></div>
+      <div class="foot-links">
+        <a href="#" data-url="http://bar7dtd.ru">bar7dtd.ru</a>
+        <a href="#" data-url="https://discord.gg/B3zN2h7Ukf">Discord</a>
+      </div>
+      <div class="foot-meta">
+        <span id="sb-version"></span>
+        <span id="gh-status"></span>
+      </div>
+      <button id="btn-lang" class="btn btn-sm btn-ghost" data-i18n="btn_lang"></button>
+    </div>
+  </aside>
+
+  <!-- ── Страницы ─────────────────────────────────────────────── -->
+  <main class="pages">
+
+    <!-- Главная -->
+    <section id="page-home" class="page">
+      <div class="server-hero card">
+        <div class="hero-top">
+          <div class="hero-label" data-i18n="home_server"></div>
+          <button id="btn-change-server" class="btn btn-sm btn-ghost" data-i18n="home_change_server"></button>
+        </div>
+        <h1 id="srv-name" class="hero-name"></h1>
+        <div class="hero-badges">
+          <span id="srv-online" class="badge"></span>
+          <span id="srv-eac" class="badge"></span>
+          <span id="srv-password" class="badge hidden" data-i18n="srv_password"></span>
+          <span id="srv-whitelist" class="badge hidden" data-i18n="srv_whitelist"></span>
+        </div>
+        <div class="hero-address">
+          <span class="muted" data-i18n="srv_address"></span>
+          <code id="srv-address"></code>
+          <span id="srv-port-source" class="muted small"></span>
+        </div>
+      </div>
+
+      <div class="tiles">
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_mods"></div>
+          <div id="tile-mods" class="tile-value"></div>
+        </div>
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_game"></div>
+          <div id="tile-game" class="tile-value"></div>
+        </div>
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_p2p"></div>
+          <div id="tile-p2p" class="tile-value small"></div>
+        </div>
+      </div>
+
+      <div class="launch card">
+        <div class="launch-options">
+          <label class="opt">
+            <button id="opt-eac" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span><b data-i18n="launch_eac"></b><small data-i18n="launch_eac_tip"></small></span>
+          </label>
+          <label class="opt">
+            <button id="opt-skip-intro" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span><b data-i18n="launch_skip_intro"></b></span>
+          </label>
+        </div>
+
+        <div class="launch-main">
+          <button id="btn-play" class="play-btn">
+            <svg><use href="#i-play"/></svg>
+            <span id="play-label"></span>
+          </button>
+          <div class="play-under">
+            <div id="play-progress" class="progress hidden"><div id="play-progress-fill" class="progress-fill"></div></div>
+            <div class="play-status-row">
+              <span id="play-status" class="play-status"></span>
+              <button id="btn-cancel-play" class="link-btn hidden" data-i18n="btn_cancel_play"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Моды -->
+    <section id="page-mods" class="page hidden">
+      <div class="card toolbar">
+        <button id="btn-check" class="btn btn-primary" data-i18n="btn_check"></button>
+        <button id="btn-download" class="btn btn-accent" data-i18n="btn_download" disabled></button>
+        <button id="btn-cancel" class="btn btn-danger hidden" data-i18n="btn_cancel"></button>
+        <button id="btn-fix" class="btn btn-warn" data-i18n="btn_fix" disabled></button>
+        <div class="spacer"></div>
+        <span id="status-text" class="status-text"></span>
+      </div>
+
+      <div id="mods-progress-row" class="card progress-card hidden">
+        <div class="progress"><div id="progress-fill" class="progress-fill"></div></div>
+        <span id="progress-pct" class="mono"></span>
+        <span id="progress-speed" class="mono"></span>
+      </div>
+
+      <div class="card card-grow">
+        <div class="table-tools">
+          <div id="summary" class="summary"></div>
+          <div class="spacer"></div>
+          <input id="mods-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_mods">
+        </div>
+        <div class="table-wrap">
+          <table class="mods-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="id" data-i18n="th_mod"></th>
+                <th class="sortable" data-sort="status" data-i18n="th_status"></th>
+                <th class="sortable" data-sort="action" data-i18n="th_action"></th>
+                <th data-i18n="th_progress"></th>
+                <th class="sortable" data-sort="server_hash" data-i18n="th_server_hash"></th>
+                <th class="sortable" data-sort="local_hash" data-i18n="th_local_hash"></th>
+              </tr>
+            </thead>
+            <tbody id="mods-body"></tbody>
+          </table>
+          <p id="mods-empty" class="empty"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Настройки -->
+    <section id="page-settings" class="page page-scroll hidden">
+      <div class="settings-grid">
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_connection"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_server_url"></label>
+            <select id="server-select" class="input grow"></select>
+            <input id="server-input" class="input grow hidden" type="text" data-i18n-ph="ph_server_url">
+            <button id="btn-refresh-servers" class="btn" data-i18n="btn_refresh_srv"></button>
+            <button id="btn-ping" class="btn hidden" data-i18n="btn_ping"></button>
+            <button id="btn-manual" class="btn btn-toggle" data-i18n="btn_manual_srv"></button>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_game_port"></label>
+            <input id="game-port-input" class="input input-port" type="text" inputmode="numeric" maxlength="5">
+            <span class="hint" data-i18n="tip_game_port"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_account"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_steamid"></label>
+            <input id="steamid-input" class="input grow" type="text" data-i18n-ph="ph_steamid">
+          </div>
+          <div class="field field-offset">
+            <button id="btn-steam-login" class="btn" data-i18n="btn_steam_login"></button>
+            <button id="btn-steam-change" class="btn" data-i18n="btn_steam_change"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_game"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_game_exe"></label>
+            <input id="game-exe" class="input grow" type="text" readonly>
+            <button id="btn-find-game" class="btn" data-i18n="btn_find_game"></button>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_mods_dir"></label>
+            <input id="mods-dir" class="input grow" type="text" readonly>
+            <button id="btn-browse-mods" class="btn" data-i18n="btn_browse"></button>
+          </div>
+          <div class="field field-offset">
+            <button id="btn-open-mods" class="btn btn-ghost" data-i18n="btn_open_mods"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_launch"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="launch_eac"></label>
+            <button id="set-eac" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="launch_eac_tip"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="launch_skip_intro"></label>
+            <button id="set-skip-intro" class="switch" role="switch" aria-checked="false"><span></span></button>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="launch_skip_news"></label>
+            <button id="set-skip-news" class="switch" role="switch" aria-checked="false"><span></span></button>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="launch_extra_args"></label>
+            <input id="set-extra-args" class="input grow" type="text" data-i18n-ph="ph_extra_args">
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_sync"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_autocheck"></label>
+            <button id="sw-autocheck" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <select id="interval-select" class="input input-sm"></select>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_automode"></label>
+            <button id="sw-automode" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="lbl_automode_tip"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_p2p_share"></label>
+            <button id="sw-share" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="lbl_p2p_tip"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_other"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_language"></label>
+            <select id="lang-select" class="input input-sm">
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="field field-offset">
+            <button id="btn-rules" class="btn" data-i18n="btn_show_rules"></button>
+            <button id="btn-restart-setup" class="btn" data-i18n="btn_restart_setup"></button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Лог -->
+    <section id="page-log" class="page hidden">
+      <div class="card toolbar">
+        <input id="log-filter" class="input input-sm grow" type="text" data-i18n-ph="ph_filter_log">
+        <button id="btn-copy-log" class="btn btn-sm" data-i18n="btn_copy_log"></button>
+        <button id="btn-clear-log" class="btn btn-sm" data-i18n="btn_clear_log"></button>
+      </div>
+      <div class="card card-grow">
+        <div id="log-scroll" class="log-scroll"><div id="log-view" class="log-view"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ── Мастер первого запуска ─────────────────────────────────── -->
+<div id="wizard" class="wizard hidden">
+  <div class="wizard-box">
+    <div class="wizard-head">
+      <div class="brand-mark">MS</div>
+      <div class="wizard-steps" id="wz-dots"></div>
+      <span id="wz-step-label" class="muted small"></span>
+    </div>
+
+    <div class="wizard-body">
+      <!-- 1. Приветствие и правила -->
+      <div class="wz-step" data-step="1">
+        <h2 data-i18n="wz_welcome_title"></h2>
+        <p class="lead" data-i18n="wz_welcome_text"></p>
+        <div class="wz-lang">
+          <button class="btn btn-toggle" data-wz-lang="ru">Русский</button>
+          <button class="btn btn-toggle" data-wz-lang="en">English</button>
+        </div>
+        <div id="wz-rules" class="wz-rules"></div>
+        <label class="check">
+          <input id="wz-accept" type="checkbox">
+          <span data-i18n="wz_accept_rules"></span>
+        </label>
+      </div>
+
+      <!-- 2. Игра -->
+      <div class="wz-step" data-step="2">
+        <h2 data-i18n="wz_game_title"></h2>
+        <p class="lead" data-i18n="wz_game_text"></p>
+        <div id="wz-game-state" class="wz-result"></div>
+        <button id="wz-select-exe" class="btn" data-i18n="btn_select_exe"></button>
+      </div>
+
+      <!-- 3. Сервер -->
+      <div class="wz-step" data-step="3">
+        <h2 data-i18n="wz_server_title"></h2>
+        <p class="lead" data-i18n="wz_server_text"></p>
+        <div id="wz-servers" class="wz-servers"></div>
+        <label class="check">
+          <input id="wz-manual-toggle" type="checkbox">
+          <span data-i18n="wz_server_manual"></span>
+        </label>
+        <input id="wz-manual-url" class="input hidden" type="text" data-i18n-ph="ph_server_url">
+      </div>
+
+      <!-- 4. Steam -->
+      <div class="wz-step" data-step="4">
+        <h2 data-i18n="wz_steam_title"></h2>
+        <p class="lead" data-i18n="wz_steam_text"></p>
+        <p id="wz-whitelist-note" class="note hidden" data-i18n="wz_steam_whitelist"></p>
+        <div id="wz-steam-found" class="wz-result hidden"></div>
+        <div class="field">
+          <label class="field-label" data-i18n="lbl_steamid"></label>
+          <input id="wz-steamid" class="input grow" type="text" data-i18n-ph="ph_steamid">
+          <button id="wz-steam-login" class="btn" data-i18n="btn_steam_login"></button>
+        </div>
+      </div>
+
+      <!-- 5. Синхронизация и запуск -->
+      <div class="wz-step" data-step="5">
+        <h2 data-i18n="wz_sync_title"></h2>
+        <p class="lead" data-i18n="wz_sync_text"></p>
+        <div class="wz-options">
+          <label class="opt">
+            <button id="wz-p2p" class="switch" role="switch" aria-checked="true"><span></span></button>
+            <span><b data-i18n="lbl_p2p_share"></b><small data-i18n="lbl_p2p_tip"></small></span>
+          </label>
+          <label class="opt">
+            <button id="wz-autocheck" class="switch" role="switch" aria-checked="true"><span></span></button>
+            <span><b data-i18n="lbl_autocheck"></b><small data-i18n="wz_autocheck_desc"></small></span>
+          </label>
+          <label class="opt">
+            <button id="wz-automode" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span><b data-i18n="lbl_automode"></b><small data-i18n="lbl_automode_tip"></small></span>
+          </label>
+          <label class="opt">
+            <button id="wz-eac" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span><b data-i18n="launch_eac"></b><small data-i18n="wz_eac_desc"></small></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 6. Готово -->
+      <div class="wz-step" data-step="6">
+        <div class="done-mark"><svg><use href="#i-check"/></svg></div>
+        <h2 data-i18n="wz_done_title"></h2>
+        <p class="lead" data-i18n="wz_done_text"></p>
+        <dl id="wz-summary" class="wz-summary"></dl>
+      </div>
+    </div>
+
+    <div class="wizard-foot">
+      <button id="wz-exit" class="btn btn-ghost" data-i18n="btn_exit"></button>
+      <div class="spacer"></div>
+      <button id="wz-skip" class="btn btn-ghost hidden" data-i18n="btn_skip"></button>
+      <button id="wz-back" class="btn" data-i18n="btn_back"></button>
+      <button id="wz-next" class="btn btn-accent" data-i18n="btn_next"></button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+
+<div id="modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3 id="modal-title" class="modal-title"></h3>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-actions" class="modal-actions"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

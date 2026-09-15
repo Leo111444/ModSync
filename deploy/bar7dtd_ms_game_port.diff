@@ -1,0 +1,159 @@
+--- a/app/api/ms.py
++++ b/app/api/ms.py
+@@ -11,6 +11,24 @@
+ router = APIRouter(prefix="/ms", tags=["modsync-ms"])
+ 
+ 
++def _game_fields(data: dict) -> dict:
++    """
++    Игровой порт, EAC и признак пароля для лаунчера клиента.
++    Отсутствующее или кривое поле даёт None: старые серверы их не шлют.
++    """
++    out: dict = {"game_port": None, "eac": None, "has_password": None}
++    try:
++        port = int(data.get("game_port"))
++        if 0 < port < 65536:
++            out["game_port"] = port
++    except (TypeError, ValueError):
++        pass
++    for key in ("eac", "has_password"):
++        if isinstance(data.get(key), bool):
++            out[key] = data[key]
++    return out
++
++
+ def _client_host(request: Request) -> str:
+     forwarded = request.headers.get("X-Forwarded-For")
+     if forwarded:
+@@ -24,7 +42,7 @@
+ async def ms_register(request: Request):
+     """
+     Регистрация нового ModSync-сервера.
+-    Тело: {server_name, port, listing}
++    Тело: {server_name, port, listing, whitelist, game_port?, eac?, has_password?}
+     Ответ: {ok, server_token}
+     """
+     data = await request.json()
+@@ -33,8 +51,11 @@
+     listing = bool(data.get("listing", False))
+     whitelist = bool(data.get("whitelist", False))
+     host = _client_host(request)
++    game = _game_fields(data)
+ 
+-    token = ms_svc.register_server(server_name, host, port, listing, whitelist)
++    token = ms_svc.register_server(server_name, host, port, listing, whitelist,
++                                   game_port=game["game_port"] or 0,
++                                   eac=game["eac"], has_password=game["has_password"])
+     return JSONResponse({"ok": True, "server_token": token})
+ 
+ 
+@@ -42,7 +63,7 @@
+ async def ms_heartbeat(request: Request):
+     """
+     Heartbeat от ModSync-сервера каждые 5 мин.
+-    Тело: {server_token, build_id, infohash_v2, online}
++    Тело: {server_token, build_id, infohash_v2, online, whitelist, game_port?, eac?, has_password?}
+     """
+     data = await request.json()
+     token = str(data.get("server_token") or "").strip()
+@@ -54,7 +75,9 @@
+     online = bool(data.get("online", True))
+     whitelist = bool(data.get("whitelist", False))
+ 
+-    if not ms_svc.heartbeat(token, build_id, infohash_v2, online, whitelist):
++    game = _game_fields(data)
++
++    if not ms_svc.heartbeat(token, build_id, infohash_v2, online, whitelist, **game):
+         raise HTTPException(404, "unknown server_token")
+ 
+     return JSONResponse({"ok": True})
+--- a/app/services/modsync_ms.py
++++ b/app/services/modsync_ms.py
+@@ -28,12 +28,19 @@
+                 last_heartbeat INTEGER NOT NULL DEFAULT 0
+             )
+         """)
+-        # Миграция: добавить колонку whitelist если таблица уже существовала без неё
+-        try:
+-            db.execute("ALTER TABLE ms_servers ADD COLUMN whitelist INTEGER NOT NULL DEFAULT 0")
+-            db.commit()
+-        except Exception:
+-            pass
++        # Миграции: колонки, которых не было в ранних версиях таблицы
++        for ddl in (
++            "ALTER TABLE ms_servers ADD COLUMN whitelist INTEGER NOT NULL DEFAULT 0",
++            # данные для лаунчера клиента: куда подключаться в игре
++            "ALTER TABLE ms_servers ADD COLUMN game_port INTEGER NOT NULL DEFAULT 0",
++            "ALTER TABLE ms_servers ADD COLUMN eac INTEGER",
++            "ALTER TABLE ms_servers ADD COLUMN has_password INTEGER",
++        ):
++            try:
++                db.execute(ddl)
++                db.commit()
++            except Exception:
++                pass  # колонка уже есть
+         db.execute("""
+             CREATE TABLE IF NOT EXISTS ms_file_index (
+                 root_hash    TEXT NOT NULL,
+@@ -49,7 +56,13 @@
+ 
+ # ── Серверы ──────────────────────────────────────────────────
+ 
+-def register_server(server_name: str, host: str, port: int, listing: bool, whitelist: bool = False) -> str:
++def _opt_bool(value: bool | None) -> int | None:
++    return None if value is None else (1 if value else 0)
++
++
++def register_server(server_name: str, host: str, port: int, listing: bool, whitelist: bool = False,
++                    game_port: int = 0, eac: bool | None = None,
++                    has_password: bool | None = None) -> str:
+     token = secrets.token_hex(32)
+     now = int(time.time())
+     with get_db() as db:
+@@ -60,21 +73,30 @@
+         )
+         db.execute(
+             """INSERT INTO ms_servers
+-               (server_token, server_name, host, port, listing, whitelist, registered_at, last_heartbeat)
+-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+-            (token, server_name, host, port, 1 if listing else 0, 1 if whitelist else 0, now, now),
++               (server_token, server_name, host, port, listing, whitelist, registered_at, last_heartbeat,
++                game_port, eac, has_password)
++               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
++            (token, server_name, host, port, 1 if listing else 0, 1 if whitelist else 0, now, now,
++             int(game_port or 0), _opt_bool(eac), _opt_bool(has_password)),
+         )
+         db.commit()
+     return token
+ 
+ 
+-def heartbeat(token: str, build_id: str, infohash_v2: str, online: bool, whitelist: bool = False) -> bool:
++def heartbeat(token: str, build_id: str, infohash_v2: str, online: bool, whitelist: bool = False,
++              game_port: int | None = None, eac: bool | None = None,
++              has_password: bool | None = None) -> bool:
++    """Игровые поля обновляются, только если сервер их прислал: старые версии их не шлют."""
+     now = int(time.time())
+     with get_db() as db:
+         r = db.execute(
+-            """UPDATE ms_servers SET build_id=?, infohash_v2=?, online=?, last_heartbeat=?, whitelist=?
++            """UPDATE ms_servers SET build_id=?, infohash_v2=?, online=?, last_heartbeat=?, whitelist=?,
++                   game_port=COALESCE(?, game_port),
++                   eac=COALESCE(?, eac),
++                   has_password=COALESCE(?, has_password)
+                WHERE server_token=?""",
+-            (build_id, infohash_v2, 1 if online else 0, now, 1 if whitelist else 0, token),
++            (build_id, infohash_v2, 1 if online else 0, now, 1 if whitelist else 0,
++             game_port, _opt_bool(eac), _opt_bool(has_password), token),
+         )
+         db.commit()
+         return r.rowcount > 0
+@@ -92,7 +114,8 @@
+     cutoff = int(time.time()) - OFFLINE_AFTER
+     with get_db() as db:
+         rows = db.execute(
+-            """SELECT server_name, host, port, build_id, infohash_v2, online, last_heartbeat, whitelist
++            """SELECT server_name, host, port, build_id, infohash_v2, online, last_heartbeat, whitelist,
++                      game_port, eac, has_password
+                FROM ms_servers
+                WHERE listing=1 AND last_heartbeat >= ?
+                ORDER BY last_heartbeat DESC""",

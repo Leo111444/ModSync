@@ -1324,13 +1324,16 @@ class MasterClient:
         self._get_server_name = lambda: ""
         self._port = 8765
         self._whitelist_mode: bool = False
+        self._get_game_info = None
 
     # ── публичный API ──────────────────────────────────────────
 
     def start(self, token: str | None, get_server_name, port: int, listing: bool,
-              get_build_info, save_token_cb, whitelist_mode: bool = False):
+              get_build_info, save_token_cb, whitelist_mode: bool = False,
+              get_game_info=None):
         self._listing = listing
         self._whitelist_mode = whitelist_mode
+        self._get_game_info = get_game_info
         self._get_build_info = get_build_info
         self._save_token_cb = save_token_cb
         self._get_server_name = get_server_name if callable(get_server_name) else lambda: get_server_name
@@ -1384,6 +1387,17 @@ class MasterClient:
 
     # ── внутренние ────────────────────────────────────────────
 
+    def _game_fields(self) -> dict:
+        """Игровой порт, EAC и признак пароля — лаунчер клиента подключается по ним."""
+        if not self._get_game_info:
+            return {}
+        try:
+            info = self._get_game_info() or {}
+        except Exception as e:
+            self._log(f"[MS] Не удалось прочитать serverconfig.xml: {e}")
+            return {}
+        return {k: info[k] for k in ("game_port", "eac", "has_password") if k in info}
+
     def _register(self) -> str | None:
         try:
             resp = self._post("/ms/register", {
@@ -1391,6 +1405,7 @@ class MasterClient:
                 "port": self._port,
                 "listing": self._listing,
                 "whitelist": self._whitelist_mode,
+                **self._game_fields(),
             })
             token = resp.get("server_token", "")
             if token:
@@ -1416,6 +1431,7 @@ class MasterClient:
                 "infohash_v2": infohash_v2,
                 "online": False,
                 "whitelist": self._whitelist_mode,
+                **self._game_fields(),
             })
         except Exception:
             pass
@@ -1445,6 +1461,7 @@ class MasterClient:
                 "infohash_v2": infohash_v2,
                 "online": online,
                 "whitelist": self._whitelist_mode,
+                **self._game_fields(),
             })
             self._log(f"[MS] Heartbeat отправлен (build={build_id[:8] or '—'})")
         except urllib.error.HTTPError as e:

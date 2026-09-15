@@ -806,26 +806,59 @@ def db_blacklist_list() -> list[dict]:
 # Cache utils
 # -----------------------------
 
-def read_server_name_from_config(mods_path: str) -> str | None:
-    """Ищет serverconfig.xml рядом с папкой Mods и возвращает значение ServerName."""
+DEFAULT_GAME_PORT = 26900
+
+
+def _parse_serverconfig(cfg_path: Path) -> dict | None:
+    """Читает свойства serverconfig.xml в словарь {имя: значение}."""
     import xml.etree.ElementTree as ET
-    candidates = [
-        Path(mods_path).parent / "serverconfig.xml",
-        Path(mods_path).parent.parent / "serverconfig.xml",
-    ]
+    try:
+        root = ET.parse(cfg_path).getroot()
+    except Exception:
+        return None
+    return {prop.get("name"): (prop.get("value") or "").strip()
+            for prop in root.iter("property") if prop.get("name")}
+
+
+def read_serverconfig_props(mods_path: str, explicit_path: str = "") -> dict:
+    """
+    Данные сервера для лаунчера клиентов: имя, игровой порт, EAC, наличие пароля.
+    Ищет явно выбранный serverconfig.xml, затем рядом с папкой Mods.
+    Сам пароль наружу не отдаётся — только признак, что он задан.
+    """
+    candidates = []
+    if explicit_path:
+        candidates.append(Path(explicit_path))
+    if mods_path:
+        candidates += [
+            Path(mods_path).parent / "serverconfig.xml",
+            Path(mods_path).parent.parent / "serverconfig.xml",
+        ]
     for cfg_path in candidates:
         if not cfg_path.exists():
             continue
+        props = _parse_serverconfig(cfg_path)
+        if props is None:
+            continue
         try:
-            root = ET.parse(cfg_path).getroot()
-            for prop in root.iter("property"):
-                if prop.get("name") == "ServerName":
-                    val = (prop.get("value") or "").strip()
-                    if val:
-                        return val
-        except Exception:
-            pass
-    return None
+            game_port = int(props.get("ServerPort") or DEFAULT_GAME_PORT)
+        except ValueError:
+            game_port = DEFAULT_GAME_PORT
+        return {
+            "found": True,
+            "path": str(cfg_path),
+            "server_name": props.get("ServerName", ""),
+            "game_port": game_port,
+            "eac": props.get("EACEnabled", "true").lower() == "true",
+            "has_password": bool(props.get("ServerPassword", "")),
+        }
+    return {"found": False, "path": "", "server_name": "",
+            "game_port": DEFAULT_GAME_PORT, "eac": True, "has_password": False}
+
+
+def read_server_name_from_config(mods_path: str, explicit_path: str = "") -> str | None:
+    """Ищет serverconfig.xml рядом с папкой Mods и возвращает значение ServerName."""
+    return read_serverconfig_props(mods_path, explicit_path)["server_name"] or None
 
 
 def human_bytes(n: int) -> str:
@@ -1671,6 +1704,8 @@ TRANSLATIONS = {
         # Tooltips (not in retranslate yet)
         "tip_mods_path":        "Path to the game server Mods folder.",
         "tip_serverconfig":     "Select serverconfig.xml to read the server name automatically.",
+        "lbl_game_port":        "Game port:",
+        "tip_game_port":        "Game server port for the client launcher. Empty = ServerPort from serverconfig.xml.",
         "tip_start":            "Start the HTTP server and begin serving mods.",
         "tip_stop":             "Stop the server.",
         "tip_autostart":        "Automatically start the server when Windows boots.",
@@ -1850,6 +1885,8 @@ TRANSLATIONS = {
         # Tooltips
         "tip_mods_path":        "Путь к папке Mods игрового сервера.",
         "tip_serverconfig":     "Выбрать serverconfig.xml для автоматического чтения имени сервера.",
+        "lbl_game_port":        "Игровой порт:",
+        "tip_game_port":        "Порт игрового сервера для лаунчера клиентов. Пусто — ServerPort из serverconfig.xml.",
         "tip_start":            "Запустить HTTP-сервер и начать раздачу модов.",
         "tip_stop":             "Остановить сервер.",
         "tip_autostart":        "Автоматически запускать сервер при входе в Windows.",
@@ -2082,6 +2119,16 @@ class ServerWindow(QWidget):
         r_port.addWidget(self.auto_port_btn)
         if _auto_port_on:
             self.port_edit.setEnabled(False)
+        self.lbl_game_port = QLabel(self.tr("lbl_game_port"))
+        self.lbl_game_port.setStyleSheet("color: #5a6070; font-size: 11px; margin-left:6px;")
+        r_port.addWidget(self.lbl_game_port)
+        _sc = read_serverconfig_props(mods_path, cfg.get("serverconfig_path", ""))
+        self.game_port_edit = QLineEdit(str(cfg.get("game_port_override", "") or ""))
+        self.game_port_edit.setFixedWidth(70)
+        self.game_port_edit.setPlaceholderText(str(_sc["game_port"]))
+        self.game_port_edit.setToolTip(self.tr("tip_game_port"))
+        self.game_port_edit.textChanged.connect(self._on_game_port_changed)
+        r_port.addWidget(self.game_port_edit)
         r_port.addStretch(1)
         c2.addLayout(r_port)
 
@@ -2806,6 +2853,7 @@ class ServerWindow(QWidget):
                 get_build_info=self._ms_get_build_info,
                 save_token_cb=self._ms_save_token,
                 whitelist_mode=self._is_whitelist_mode(),
+                get_game_info=self._ms_get_game_info,
             )
             registered = self._ms_client._token is not None
             self.log_bridge.log_signal.emit(
@@ -3115,6 +3163,11 @@ class ServerWindow(QWidget):
         import xml.etree.ElementTree as ET
         try:
             root = ET.parse(path).getroot()
+            cfg = read_config()
+            cfg["serverconfig_path"] = path
+            write_config(cfg)
+            self.game_port_edit.setPlaceholderText(
+                str(read_serverconfig_props("", path)["game_port"]))
             for prop in root.iter("property"):
                 if prop.get("name") == "ServerName":
                     val = (prop.get("value") or "").strip()
@@ -3130,6 +3183,27 @@ class ServerWindow(QWidget):
         cfg = read_config()
         cfg["server_name"] = text.strip()
         write_config(cfg)
+
+    def _on_game_port_changed(self, text: str):
+        text = text.strip()
+        cfg = read_config()
+        cfg["game_port_override"] = int(text) if text.isdigit() else ""
+        write_config(cfg)
+
+    def _ms_get_game_info(self) -> dict:
+        """Игровой порт, EAC и признак пароля для мастер-сервера и лаунчера клиентов."""
+        # только конфиг: функцию зовёт поток heartbeat, виджеты Qt оттуда трогать нельзя
+        cfg = read_config()
+        props = read_serverconfig_props(cfg.get("mods_path", ""),
+                                        cfg.get("serverconfig_path", ""))
+        override = str(cfg.get("game_port_override", "") or "")
+        if override.isdigit() and 0 < int(override) < 65536:
+            props["game_port"] = int(override)
+        return {
+            "game_port": props["game_port"],
+            "eac": props["eac"],
+            "has_password": props["has_password"],
+        }
 
 
 
@@ -3180,6 +3254,8 @@ class ServerWindow(QWidget):
         self.select_mods_btn.setToolTip(t("btn_select_tip"))
         self.mods_edit.setToolTip(t("tip_mods_path"))
         self.select_serverconfig_btn.setToolTip(t("tip_serverconfig"))
+        self.lbl_game_port.setText(t("lbl_game_port"))
+        self.game_port_edit.setToolTip(t("tip_game_port"))
         self.server_name_edit.setToolTip(t("tip_server_name"))
         self.start_btn.setText(t("btn_start"))
         self.start_btn.setToolTip(t("tip_start"))
@@ -3985,6 +4061,9 @@ The list refreshes automatically every N hours (configurable).</p>
             "server_name": self.server_name_edit.text().strip(),
             "restart_watch": self.restart_watch_chk.isChecked(),
             "restart_publish_delay": self._get_restart_delay(),
+            "game_port_override": (int(self.game_port_edit.text().strip())
+                                   if self.game_port_edit.text().strip().isdigit() else ""),
+            "serverconfig_path": read_config().get("serverconfig_path", ""),
         }
         write_config(cfg)
 
