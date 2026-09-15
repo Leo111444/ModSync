@@ -30,6 +30,7 @@ const S = {
   modsFilter: '',
   logFilter: '',
   page: 'home',
+  gh: { state: 'checking' },
   ready: false,
 };
 
@@ -61,8 +62,9 @@ function applyTranslations() {
   $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   $$('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.documentElement.lang = S.lang;
-  $('#sb-version').textContent = `v${S.version}`;
-  $('#lang-select').value = S.lang;
+  $('#sb-version').textContent = `ModSync Launcher v${S.version}`;
+  $$('.lang-opt').forEach((b) => b.classList.toggle('active', b.dataset.lang === S.lang));
+  renderGh();
   renderAll();
 }
 
@@ -192,14 +194,8 @@ const EVENTS = {
   },
 
   github: (p) => {
-    const el = $('#gh-status');
-    if (p.state === 'update') {
-      el.textContent = t('gh_update', { v: p.version });
-      el.className = 'update';
-    } else {
-      el.textContent = t('gh_uptodate');
-      el.className = 'uptodate';
-    }
+    S.gh = p || {};
+    renderGh();
   },
 
   play_state: (p) => {
@@ -241,6 +237,16 @@ function renderAll() {
   renderSettings();
   renderRows();
   renderLog();
+}
+
+function renderGh() {
+  const a = $('#gh-status');
+  const g = S.gh || {};
+  a.className = g.state === 'update' ? 'update' : (g.state === 'uptodate' ? 'uptodate' : '');
+  if (g.state === 'update') a.textContent = t('gh_update', { v: g.version });
+  else if (g.state === 'uptodate') a.textContent = t('gh_uptodate');
+  else if (g.state === 'error') a.textContent = t('gh_error');
+  else a.textContent = t('gh_checking');
 }
 
 function renderServer() {
@@ -1230,8 +1236,11 @@ function bindEvents() {
   });
 
   // настройки: прочее
-  $('#lang-select').addEventListener('change', (e) => setLang(e.target.value));
-  $('#btn-lang').addEventListener('click', () => setLang(S.lang === 'ru' ? 'en' : 'ru'));
+  $$('.lang-opt').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+  $('#gh-status').addEventListener('click', (e) => {
+    e.preventDefault();
+    if (S.gh.state === 'update') call('open_url', 'https://github.com/Leo111444/ModSync/releases/latest');
+  });
   $('#btn-rules').addEventListener('click', () => showModal(t('rules_title'), t('rules_text'), [{ label: t('btn_close'), primary: true }]));
   $('#btn-restart-setup').addEventListener('click', async () => {
     await call('restart_setup');

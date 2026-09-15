@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MODSYNC // 7 DAYS TO DIE</title>
+  <title>ModSync Launcher</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,6 +17,11 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-discord" viewBox="0 0 24 24"><path d="M19.3 5.4A16 16 0 0 0 15.4 4l-.5 1a14.7 14.7 0 0 0-5.8 0l-.5-1a16 16 0 0 0-3.9 1.4C2.3 9.1 1.6 12.7 2 16.3a16 16 0 0 0 4.8 2.4l1-1.6a10 10 0 0 1-1.6-.8l.4-.3a11.4 11.4 0 0 0 10.8 0l.4.3c-.5.3-1 .6-1.6.8l1 1.6a16 16 0 0 0 4.8-2.4c.5-4.2-.8-7.8-2.7-10.9zM8.8 14.1c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.8 2-1.7 2zm6.4 0c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.7 2-1.7 2z" fill="currentColor"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" fill="currentColor"/></symbol>
+  <symbol id="flag-ru" viewBox="0 0 30 20"><rect width="30" height="20" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#0039a6"/><rect y="13.33" width="30" height="6.67" fill="#d52b1e"/></symbol>
+  <symbol id="flag-en" viewBox="0 0 60 40"><clipPath id="flag-en-clip"><rect width="60" height="40"/></clipPath><g clip-path="url(#flag-en-clip)"><rect width="60" height="40" fill="#012169"/><path d="M0 0l60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0l60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="12"/><path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="7"/></g></symbol>
 </svg>
 
 <div class="shell">
@@ -24,10 +29,10 @@
   <!-- ── Боковое меню ─────────────────────────────────────────── -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">MS</div>
+      <img class="brand-logo" src="logo.png" alt="">
       <div>
         <div class="brand-name">MODSYNC</div>
-        <div class="brand-sub">7 DAYS TO DIE</div>
+        <div class="brand-sub">LAUNCHER · 7 DAYS TO DIE</div>
       </div>
     </div>
 
@@ -39,16 +44,20 @@
     </nav>
 
     <div class="sidebar-foot">
-      <div id="p2p-status" class="p2p-pill"></div>
+      <div class="lang-switch" role="group">
+        <button class="lang-opt" data-lang="ru"><svg class="flag"><use href="#flag-ru"/></svg><span>Русский</span></button>
+        <button class="lang-opt" data-lang="en"><svg class="flag"><use href="#flag-en"/></svg><span>English</span></button>
+      </div>
       <div class="foot-links">
-        <a href="#" data-url="http://bar7dtd.ru">bar7dtd.ru</a>
-        <a href="#" data-url="https://discord.gg/B3zN2h7Ukf">Discord</a>
+        <a href="#" data-url="http://bar7dtd.ru" title="bar7dtd.ru"><svg><use href="#i-globe"/></svg><span>bar7dtd</span></a>
+        <a href="#" data-url="https://discord.gg/B3zN2h7Ukf" title="Discord"><svg><use href="#i-discord"/></svg><span>Discord</span></a>
+        <a href="#" data-url="https://github.com/Leo111444/ModSync" title="GitHub"><svg><use href="#i-github"/></svg><span>GitHub</span></a>
       </div>
-      <div class="foot-meta">
+      <div class="foot-version">
         <span id="sb-version"></span>
-        <span id="gh-status"></span>
+        <a href="#" id="gh-status"></a>
       </div>
-      <button id="btn-lang" class="btn btn-sm btn-ghost" data-i18n="btn_lang"></button>
+      <div id="p2p-status" class="p2p-pill"></div>
     </div>
   </aside>
 
@@ -254,13 +263,6 @@
         <div class="card">
           <h2 class="card-title" data-i18n="grp_other"></h2>
           <div class="field">
-            <label class="field-label" data-i18n="lbl_language"></label>
-            <select id="lang-select" class="input input-sm">
-              <option value="ru">Русский</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-          <div class="field field-offset">
             <button id="btn-rules" class="btn" data-i18n="btn_show_rules"></button>
             <button id="btn-restart-setup" class="btn" data-i18n="btn_restart_setup"></button>
           </div>
@@ -287,7 +289,7 @@
 <div id="wizard" class="wizard hidden">
   <div class="wizard-box">
     <div class="wizard-head">
-      <div class="brand-mark">MS</div>
+      <img class="brand-logo" src="logo.png" alt="">
       <div class="wizard-steps" id="wz-dots"></div>
       <span id="wz-step-label" class="muted small"></span>
     </div>
@@ -298,8 +300,8 @@
         <h2 data-i18n="wz_welcome_title"></h2>
         <p class="lead" data-i18n="wz_welcome_text"></p>
         <div class="wz-lang">
-          <button class="btn btn-toggle" data-wz-lang="ru">Русский</button>
-          <button class="btn btn-toggle" data-wz-lang="en">English</button>
+          <button class="btn btn-toggle" data-wz-lang="ru"><svg class="flag"><use href="#flag-ru"/></svg>Русский</button>
+          <button class="btn btn-toggle" data-wz-lang="en"><svg class="flag"><use href="#flag-en"/></svg>English</button>
         </div>
         <div id="wz-rules" class="wz-rules"></div>
         <label class="check">

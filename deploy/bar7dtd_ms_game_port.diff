@@ -95,11 +95,32 @@
          db.execute("""
              CREATE TABLE IF NOT EXISTS ms_file_index (
                  root_hash    TEXT NOT NULL,
-@@ -49,7 +56,13 @@
+@@ -49,7 +56,35 @@
  
  # ── Серверы ──────────────────────────────────────────────────
  
 -def register_server(server_name: str, host: str, port: int, listing: bool, whitelist: bool = False) -> str:
++_schema_ready = False
++
++
++def _ensure_schema() -> None:
++    """
++    init_ms_schema при старте сайта не вызывается, поэтому миграцию колонок
++    делаем сами при первом обращении к таблице. Повторный вызов безопасен.
++    """
++    global _schema_ready
++    if _schema_ready:
++        return
++    init_ms_schema()
++    # ALTER TABLE глотает ошибки; готовность ставим, только если колонки реально есть
++    with get_db() as db:
++        cols = {row[1] for row in db.execute("PRAGMA table_info(ms_servers)").fetchall()}
++    if {"game_port", "eac", "has_password"} <= cols:
++        _schema_ready = True
++    else:
++        raise RuntimeError(f"ms_servers migration incomplete, columns: {sorted(cols)}")
++
++
 +def _opt_bool(value: bool | None) -> int | None:
 +    return None if value is None else (1 if value else 0)
 +
@@ -107,10 +128,11 @@
 +def register_server(server_name: str, host: str, port: int, listing: bool, whitelist: bool = False,
 +                    game_port: int = 0, eac: bool | None = None,
 +                    has_password: bool | None = None) -> str:
++    _ensure_schema()
      token = secrets.token_hex(32)
      now = int(time.time())
      with get_db() as db:
-@@ -60,21 +73,30 @@
+@@ -60,27 +95,38 @@
          )
          db.execute(
              """INSERT INTO ms_servers
@@ -132,6 +154,7 @@
 +              game_port: int | None = None, eac: bool | None = None,
 +              has_password: bool | None = None) -> bool:
 +    """Игровые поля обновляются, только если сервер их прислал: старые версии их не шлют."""
++    _ensure_schema()
      now = int(time.time())
      with get_db() as db:
          r = db.execute(
@@ -147,7 +170,18 @@
          )
          db.commit()
          return r.rowcount > 0
-@@ -92,7 +114,8 @@
+ 
+ 
+ def get_server_by_token(token: str) -> dict | None:
++    _ensure_schema()
+     with get_db() as db:
+         row = db.execute(
+             "SELECT * FROM ms_servers WHERE server_token=?", (token,)
+@@ -89,10 +135,12 @@
+ 
+ 
+ def list_public_servers() -> list[dict]:
++    _ensure_schema()
      cutoff = int(time.time()) - OFFLINE_AFTER
      with get_db() as db:
          rows = db.execute(
@@ -157,3 +191,103 @@
                 FROM ms_servers
                 WHERE listing=1 AND last_heartbeat >= ?
                 ORDER BY last_heartbeat DESC""",
+@@ -103,11 +151,13 @@
+ 
+ def list_all_servers() -> list[dict]:
+     """Для админки — все серверы, включая offline и private."""
++    _ensure_schema()
+     cutoff = int(time.time()) - OFFLINE_AFTER
+     with get_db() as db:
+         rows = db.execute(
+             """SELECT server_token, server_name, host, port, listing, whitelist,
+                       build_id, infohash_v2, online, registered_at, last_heartbeat,
++                      game_port, eac, has_password,
+                       CASE WHEN last_heartbeat >= ? AND online=1 THEN 1 ELSE 0 END AS alive
+                FROM ms_servers ORDER BY last_heartbeat DESC""",
+             (cutoff,),
+@@ -116,6 +166,7 @@
+ 
+ 
+ def delete_server(token: str) -> bool:
++    _ensure_schema()
+     with get_db() as db:
+         r = db.execute("DELETE FROM ms_servers WHERE server_token=?", (token,))
+         db.commit()
+@@ -129,6 +180,7 @@
+     files = [{"root_hash": "...", "size": 12345}, ...]
+     Полностью заменяет индекс для данного сервера.
+     """
++    _ensure_schema()
+     with get_db() as db:
+         db.execute("DELETE FROM ms_file_index WHERE server_token=?", (token,))
+         db.executemany(
+@@ -143,6 +195,7 @@
+     Принимает root_hashes клиента, возвращает список серверов
+     с пересечением > min_bytes, отсортированный по убыванию matched_bytes.
+     """
++    _ensure_schema()
+     if not root_hashes:
+         return []
+ 
+@@ -170,6 +223,7 @@
+ 
+ 
+ def admin_stats() -> dict:
++    _ensure_schema()
+     with get_db() as db:
+         total = db.execute("SELECT COUNT(*) FROM ms_servers").fetchone()[0]
+         cutoff = int(time.time()) - OFFLINE_AFTER
+--- a/templates/admin/modsync_ms.html
++++ b/templates/admin/modsync_ms.html
+@@ -24,6 +24,9 @@
+   .ms-badge--offline { background:rgba(239,68,68,.12); color:var(--accent-danger); }
+   .ms-badge--public  { background:rgba(99,102,241,.14); color:var(--accent-primary); }
+   .ms-badge--private { background:rgba(107,114,128,.12); color:var(--text-muted); }
++  .ms-badge--eac     { background:rgba(99,102,241,.14); color:var(--accent-primary); }
++  .ms-badge--noeac   { background:rgba(245,158,11,.14); color:var(--accent-warning, #f59e0b); }
++  .ms-badge--unknown { background:rgba(107,114,128,.12); color:var(--text-muted); }
+ 
+   .ms-mono { font-family:var(--font-mono); font-size:.78rem; color:var(--text-muted); }
+   .ms-token { font-family:var(--font-mono); font-size:.72rem; color:var(--text-muted); max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+@@ -68,7 +71,9 @@
+     <thead>
+       <tr>
+         <th>Сервер</th>
+-        <th>Адрес</th>
++        <th>ModSync</th>
++        <th>Игра</th>
++        <th>EAC</th>
+         <th>Видимость</th>
+         <th>Статус</th>
+         <th>Build ID</th>
+@@ -82,6 +87,19 @@
+     <tr id="row-{{ loop.index }}">
+       <td><strong>{{ s.server_name or '—' }}</strong></td>
+       <td class="ms-mono">{{ s.host }}:{{ s.port }}</td>
++      <td class="ms-mono" title="Порт для подключения из лаунчера">
++        {% if s.game_port %}{{ s.host }}:{{ s.game_port }}{% else %}<span title="Сервер ещё не прислал игровой порт — лаунчер использует 26900">—</span>{% endif %}
++        {% if s.has_password %} <i class="bi bi-lock-fill" title="Сервер с паролем"></i>{% endif %}
++      </td>
++      <td>
++        {% if s.eac is none %}
++          <span class="ms-badge ms-badge--unknown" title="Старая версия ModSync Server">?</span>
++        {% elif s.eac %}
++          <span class="ms-badge ms-badge--eac">Вкл</span>
++        {% else %}
++          <span class="ms-badge ms-badge--noeac">Выкл</span>
++        {% endif %}
++      </td>
+       <td>
+         {% if s.listing %}
+           {% if s.whitelist %}
+@@ -128,8 +146,8 @@
+   <table class="ms-table">
+     <thead><tr><th>Метод</th><th>URL</th><th>Описание</th></tr></thead>
+     <tbody>
+-      <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/register</td><td>Регистрация нового сервера → server_token</td></tr>
+-      <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/heartbeat</td><td>Heartbeat каждые 5 мин (token, build_id, online)</td></tr>
++      <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/register</td><td>Регистрация нового сервера → server_token (+ game_port, eac, has_password)</td></tr>
++      <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/heartbeat</td><td>Heartbeat каждые 5 мин (token, build_id, online, game_port, eac, has_password)</td></tr>
+       <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/manifest</td><td>Загрузить индекс файлов сборки (только listing=true)</td></tr>
+       <tr><td class="ms-mono">GET</td><td class="ms-mono">/ms/servers</td><td>Список публичных online-серверов</td></tr>
+       <tr><td class="ms-mono">POST</td><td class="ms-mono">/ms/overlaps</td><td>Найти пересечения файлов для кросс-раздачи</td></tr>

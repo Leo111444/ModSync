@@ -8,7 +8,7 @@ import webview
 
 from core import steam
 from core.config import (APP_VERSION, APPDATA_DIR, CHECK_INTERVAL_OPTIONS_MIN,
-                         CONFIG_PATH, DEFAULT_CHECK_INTERVAL_MIN, read_config, write_config)
+                         CONFIG_PATH, DEFAULT_CHECK_INTERVAL_MIN)
 from core.events import EventBus, run_async
 from core.game import find_game_exe, is_game_running, open_in_explorer
 from core.i18n import TRANSLATIONS
@@ -52,9 +52,6 @@ class Api:
         self._sync.start()
         return True
 
-    def get_state(self) -> dict:
-        return self._sync.snapshot()
-
     def js_error(self, message: str) -> bool:
         """Ошибки JavaScript попадают в client.log — иначе их не увидеть без devtools."""
         print(f"[JS] {message}", flush=True)
@@ -93,9 +90,6 @@ class Api:
         self._sync.cancel_play()
         return True
 
-    def get_launch_options(self) -> dict:
-        return self._sync.launch_options_dict()
-
     def set_launch_options(self, patch: dict) -> dict:
         return self._sync.set_launch_options(patch if isinstance(patch, dict) else {})
 
@@ -105,9 +99,6 @@ class Api:
         except (TypeError, ValueError):
             value = None
         self._sync.set_game_port_override(value)
-        return self._sync.current_server()
-
-    def get_server_info(self) -> dict:
         return self._sync.current_server()
 
     # ------------------------------------------------------------------
@@ -171,17 +162,6 @@ class Api:
 
     def set_share(self, enabled: bool) -> bool:
         self._sync.set_share(bool(enabled))
-        return True
-
-    def accept_rules(self) -> bool:
-        self._sync.cfg["accepted_rules"] = True
-        self._sync.save_config()
-        return True
-
-    def reset_rules(self) -> bool:
-        self._sync.cfg["accepted_rules"] = False
-        self._sync.save_config()
-        self._sync.log("[CFG] accepted_rules reset (restart app to see rules on start)")
         return True
 
     # ------------------------------------------------------------------
@@ -316,18 +296,9 @@ class Api:
             return True
         return False
 
-    def open_log_file(self) -> bool:
-        open_in_explorer(APPDATA_DIR / "client.log")
-        return True
-
     # ------------------------------------------------------------------
     # окно
     # ------------------------------------------------------------------
-
-    def minimize_to_tray(self) -> bool:
-        if self._window is not None:
-            self._window.hide()
-        return True
 
     def quit_app(self) -> bool:
         self._sync.shutdown()

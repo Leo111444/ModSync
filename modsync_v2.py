@@ -25,82 +25,116 @@ from pathlib import Path
 import libtorrent as lt
 
 PIECE_SIZE = 4 * 1024 * 1024  # 4 MiB
+V2_BLOCK = 16 * 1024          # блок merkle-дерева BitTorrent v2 (BEP 52)
+
+# Файлы до этого размера кладутся в снапшот копией, а не hardlink.
+# Моды переписывают конфиги на месте (File.WriteAllText): hardlink видит новые
+# байты, раздача перестаёт совпадать с хешами торрента, и клиенты не докачивают.
+SNAPSHOT_COPY_MAX = 8 * 1024 * 1024
+
+# Что игра и моды пишут во время работы — не публикуем и не трогаем у клиентов.
+# Маски по пути относительно Mods, сравнение без учёта регистра; '*' захватывает '/'.
+DEFAULT_EXCLUDE_PATTERNS = ["*/Saves/*", "*.log"]
 ANNOUNCE_INTERVAL = 1800       # сек, отдаём клиентам
 PEER_TTL = 300                 # 5 минут — быстро чистим протухших
 JUNK_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
-LAN_DISCOVERY_UDP_PORT = 58765  # fixed port for LAN broadcast discovery
 
-
-class LANBeacon:
-    """Server-side: broadcasts presence on LAN every 30 s via UDP."""
-    def __init__(self, lan_ip: str, http_port: int):
-        self._lan_ip = lan_ip
-        self._http_port = http_port
-        self._stop = False
-
-    def start(self):
-        import threading as _t
-        _t.Thread(target=self._run, daemon=True).start()
-
-    def stop(self):
-        self._stop = True
-
-    def _run(self):
-        import socket as _s, json as _j
-        msg = _j.dumps({"modsync": "2.0", "lan_ip": self._lan_ip,
-                        "port": self._http_port}).encode()
-        sock = _s.socket(_s.AF_INET, _s.SOCK_DGRAM)
-        sock.setsockopt(_s.SOL_SOCKET, _s.SO_BROADCAST, 1)
-        sock.settimeout(1.0)
-        while not self._stop:
-            try:
-                sock.sendto(msg, ("255.255.255.255", LAN_DISCOVERY_UDP_PORT))
-            except Exception:
-                pass
-            for _ in range(30):
-                if self._stop:
-                    break
-                import time as _time
-                _time.sleep(1)
-        sock.close()
-
-
-class LANDiscovery:
-    """Client-side: listens for LAN beacons, caches lan_ip by port."""
-    def __init__(self):
-        self._cache: dict[int, str] = {}  # port → lan_ip
-
-    def start(self):
-        import threading as _t
-        _t.Thread(target=self._listen, daemon=True).start()
-
-    def get_lan_ip(self, port: int) -> str:
-        return self._cache.get(port, "")
-
-    def _listen(self):
-        import socket as _s, json as _j
-        sock = _s.socket(_s.AF_INET, _s.SOCK_DGRAM)
-        sock.setsockopt(_s.SOL_SOCKET, _s.SO_REUSEADDR, 1)
-        try:
-            sock.bind(("", LAN_DISCOVERY_UDP_PORT))
-        except Exception:
-            return
-        sock.settimeout(5.0)
-        while True:
-            try:
-                data, _ = sock.recvfrom(512)
-                msg = _j.loads(data)
-                if msg.get("modsync") == "2.0":
-                    port = int(msg["port"])
-                    lan_ip = str(msg.get("lan_ip", ""))
-                    if lan_ip:
-                        self._cache[port] = lan_ip
-            except Exception:
-                pass
 
 # ─────────────────────────────────────────────
 # утилиты
 # ─────────────────────────────────────────────
+
+def normalize_exclude_patterns(patterns) -> list[str]:
+    """Маски из конфига или манифеста: строки, без пустых, с прямыми слешами."""
+    if patterns is None:
+        return list(DEFAULT_EXCLUDE_PATTERNS)
+    out = []
+    for p in patterns:
+        p = str(p).strip().replace("\\", "/")
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def path_excluded(rel_posix: str, patterns, is_dir: bool = False) -> bool:
+    """rel_posix — путь относительно Mods ('Mod/Features/Saves/x.txt')."""
+    if not patterns:
+        return False
+    import fnmatch
+    rel = rel_posix.replace("\\", "/").casefold()
+    if is_dir:
+        rel += "/"  # папка Saves совпадает с маской '*/Saves/*'
+    return any(fnmatch.fnmatchcase(rel, str(p).casefold()) for p in patterns)
+
+
+def file_root_v2(path) -> str:
+    """
+    Корневой хеш файла BitTorrent v2 (BEP 52): SHA-256 блоков по 16 KiB,
+    листья добиваются нулями до степени двойки. Для пустого файла — нули,
+    как пишет libtorrent в манифест. Проверено на реальных сборках ModSync.
+    """
+    leaves = []
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(V2_BLOCK)
+            if not chunk:
+                break
+            leaves.append(hashlib.sha256(chunk).digest())
+    if not leaves:
+        return "0" * 64
+    n = 1
+    while n < len(leaves):
+        n *= 2
+    leaves.extend([b"\x00" * 32] * (n - len(leaves)))
+    while len(leaves) > 1:
+        leaves = [hashlib.sha256(leaves[i] + leaves[i + 1]).digest()
+                  for i in range(0, len(leaves), 2)]
+    return leaves[0].hex()
+
+
+class HashCache:
+    """
+    Кэш корневых хешей локальных файлов: {путь: [размер, mtime_ns, root]}.
+    Файл пересчитывается, только если изменились размер или mtime.
+    """
+
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path else None
+        self._data: dict[str, list] = {}
+        self._dirty = False
+        self._lock = threading.Lock()
+        if self.path and self.path.exists():
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self._data = raw
+            except Exception:
+                self._data = {}
+
+    def root(self, p: Path) -> str:
+        st = p.stat()
+        key = os.path.normcase(str(p))
+        with self._lock:
+            hit = self._data.get(key)
+            if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns:
+                return hit[2]
+        r = file_root_v2(p)
+        with self._lock:
+            self._data[key] = [st.st_size, st.st_mtime_ns, r]
+            self._dirty = True
+        return r
+
+    def save(self) -> None:
+        if not self.path or not self._dirty:
+            return
+        with self._lock:
+            data = json.dumps(self._data, separators=(",", ":"))
+            self._dirty = False
+        try:
+            _atomic_write(self.path, data.encode("utf-8"))
+        except OSError:
+            pass
+
 
 def _norm_rel(path: str) -> str:
     """Путь из торрента → относительный путь внутри Mods (без имени корня), forward slash."""
@@ -285,12 +319,15 @@ class BuildManager:
                 tracker_url: str = "", webseed_url: str = "",
                 tracker_url_local: str = "",
                 tracked_mods: "set[str] | None" = None,
-                log_cb=None, progress_cb=None) -> dict:
+                log_cb=None, progress_cb=None,
+                exclude_patterns=None) -> dict:
         """
         Синхронная публикация (звать из рабочего потока!).
         Возвращает {build_id, infohash_v2, ...} или бросает исключение.
         progress_cb(piece_idx, num_pieces) — прогресс хеширования.
+        exclude_patterns — маски файлов, которые не публикуются (None — по умолчанию).
         """
+        exclude = normalize_exclude_patterns(exclude_patterns)
         def log(msg: str):
             if log_cb:
                 log_cb(msg)
@@ -312,7 +349,7 @@ class BuildManager:
             staging = self.builds_dir / f"staging_{int(time.time())}"
             snap_mods = staging / "Mods"
 
-            def _skip(rel_parts: tuple[str, ...], name: str) -> bool:
+            def _skip(rel_parts: tuple[str, ...], name: str, is_dir: bool = False) -> bool:
                 nl = name.lower()
                 if nl in JUNK_NAMES or nl.startswith("."):
                     return True
@@ -320,29 +357,42 @@ class BuildManager:
                     return True
                 if tracked_mods is not None and len(rel_parts) == 0 and name not in tracked_mods:
                     return True
+                if path_excluded("/".join(rel_parts + (name,)), exclude, is_dir=is_dir):
+                    return True
                 return False
 
-            linked = copied = 0
+            import shutil as _sh
+            linked = copied = excluded = 0
             for dirpath, dirnames, filenames in os.walk(mods_root):
                 rel = Path(dirpath).relative_to(mods_root)
                 rel_parts = rel.parts
-                dirnames[:] = [d for d in dirnames if not _skip(rel_parts, d)]
+                dirnames[:] = [d for d in dirnames if not _skip(rel_parts, d, is_dir=True)]
                 for fn in filenames:
                     if _skip(rel_parts, fn):
+                        if rel_parts and path_excluded("/".join(rel_parts + (fn,)), exclude):
+                            excluded += 1
                         continue
                     src_f = Path(dirpath) / fn
                     dst_f = snap_mods / rel / fn
                     dst_f.parent.mkdir(parents=True, exist_ok=True)
                     try:
+                        small = src_f.stat().st_size <= SNAPSHOT_COPY_MAX
+                    except OSError:
+                        small = True
+                    if small:
+                        _sh.copy2(src_f, dst_f)  # своя копия: перезапись конфига модом не тронет раздачу
+                        copied += 1
+                        continue
+                    try:
                         os.link(src_f, dst_f)
                         linked += 1
                     except OSError:
-                        import shutil as _sh
                         _sh.copy2(src_f, dst_f)
                         copied += 1
             if linked + copied == 0:
                 raise RuntimeError("в папке модов нет файлов")
-            log(f"[V2] Снапшот готов: hardlink {linked}, копий {copied}")
+            log(f"[V2] Снапшот готов: hardlink {linked}, копий {copied}"
+                + (f", исключено по маскам {excluded}" if excluded else ""))
 
             fs = lt.file_storage()
             lt.add_files(fs, str(snap_mods))
@@ -401,7 +451,7 @@ class BuildManager:
             for dirpath, dirnames, _fn in os.walk(mods_root):
                 rel = Path(dirpath).relative_to(mods_root)
                 rel_parts = rel.parts
-                dirnames[:] = [d for d in dirnames if not _skip(rel_parts, d)]
+                dirnames[:] = [d for d in dirnames if not _skip(rel_parts, d, is_dir=True)]
                 rel_d = str(rel).replace("\\", "/")
                 if rel_d != ".":
                     all_dirs.add(rel_d)
@@ -425,6 +475,8 @@ class BuildManager:
                 "file_count": len(files_flat),
                 "infohash_v2": infohash_v2,
                 "dirs": sorted(all_dirs, key=str.casefold),
+                # клиент не трогает такие файлы: не считает лишними и не переносит
+                "exclude": exclude,
                 "mods": [
                     {"name": name, "files": flist}
                     for name, flist in sorted(mods_map.items(), key=lambda kv: kv[0].casefold())
@@ -549,6 +601,88 @@ class BuildManager:
     def mark_dirty(self) -> None:
         with self.lock:
             self.draft_dirty = True
+
+    def clear_dirty(self) -> None:
+        with self.lock:
+            self.draft_dirty = False
+
+    def purge_trash(self) -> None:
+        """Чистка старых снапшотов без перезапуска программы; занятые файлы остаются до следующего раза."""
+        self._purge_trash()
+
+    def changes_since_publish(self, mods_root: Path, tracked_mods=None,
+                              exclude_patterns=None, limit: int = 20) -> list[str]:
+        """
+        Что в живой папке модов отличается от опубликованной сборки — по содержимому,
+        а не по времени изменения. Мод, переписывающий конфиг теми же байтами,
+        изменением не считается. Пустой список — публиковать нечего.
+        Файл, у которого снапшот — hardlink на тот же файл, считается изменённым
+        только при другом размере: сравнивать там не с чем.
+        """
+        import filecmp
+        with self.lock:
+            manifest = self.manifest
+        snap = self.get_snapshot_mods()
+        if not manifest or snap is None:
+            return ["<нет опубликованной сборки>"]
+        exclude = normalize_exclude_patterns(
+            exclude_patterns if exclude_patterns is not None else manifest.get("exclude"))
+        want = {}
+        for mod in manifest.get("mods", []):
+            for f in mod.get("files", []):
+                want[f["path"].casefold()] = f
+
+        changed: list[str] = []
+        seen: set[str] = set()
+        mods_root = Path(mods_root)
+        for dirpath, dirnames, filenames in os.walk(mods_root):
+            rel = Path(dirpath).relative_to(mods_root)
+            parts = rel.parts
+            keep = []
+            for d in dirnames:
+                dl = d.lower()
+                if dl == "disabled_mods" or dl.startswith("."):
+                    continue
+                if not parts and tracked_mods is not None and d not in tracked_mods:
+                    continue
+                if path_excluded("/".join(parts + (d,)), exclude, is_dir=True):
+                    continue
+                keep.append(d)
+            dirnames[:] = keep
+            if not parts:
+                continue  # файлы в корне Mods не публикуются
+            for fn in filenames:
+                nl = fn.lower()
+                if nl in JUNK_NAMES or nl.startswith("."):
+                    continue
+                rel_f = "/".join(parts + (fn,))
+                if path_excluded(rel_f, exclude):
+                    continue
+                key = rel_f.casefold()
+                seen.add(key)
+                live = mods_root / rel_f
+                entry = want.get(key)
+                try:
+                    size = live.stat().st_size
+                except OSError:
+                    continue
+                if entry is None or size != entry["size"]:
+                    changed.append(rel_f)
+                else:
+                    snap_f = snap / entry["path"]
+                    try:
+                        if not os.path.samefile(live, snap_f) and not filecmp.cmp(live, snap_f, shallow=False):
+                            changed.append(rel_f)
+                    except OSError:
+                        changed.append(rel_f)
+                if len(changed) >= limit:
+                    return changed
+        for key, entry in want.items():
+            if key not in seen:
+                changed.append(entry["path"])  # файл удалён
+                if len(changed) >= limit:
+                    break
+        return changed
 
 
 # ─────────────────────────────────────────────
@@ -755,7 +889,7 @@ class Tracker:
 
 
 # ─────────────────────────────────────────────
-# V2State — контейнер для встраивания в server_app
+# V2State — контейнер состояния сборок и торрента для ModSync Server
 # ─────────────────────────────────────────────
 
 class V2State:
@@ -792,7 +926,7 @@ def handle_v2_get(handler, parsed, v2: V2State, mods_root: Path,
     """
     Обработка GET для /api/v2/* и /announce.
     handler — ApiHandler (BaseHTTPRequestHandler).
-    require_auth(steamid) -> (ok, reason) — существующая проверка server_app.
+    require_auth(steamid) -> (ok, reason) — проверка доступа ModSync Server.
     touch_client_cb(steamid, ip, kind) — вызывается при успешном запросе manifest/torrent.
     Возвращает True если запрос обработан.
     """
@@ -969,7 +1103,7 @@ def handle_v2_get(handler, parsed, v2: V2State, mods_root: Path,
 def handle_v2_post(handler, parsed, v2: V2State, publish_trigger) -> bool:
     """
     POST /api/v2/publish — только с localhost.
-    publish_trigger() — колбэк server_app, запускающий публикацию в рабочем потоке.
+    publish_trigger() — колбэк ModSync Server, запускающий публикацию в рабочем потоке.
     """
     if parsed.path != "/api/v2/publish":
         return False
@@ -1141,13 +1275,57 @@ class ClientEngine:
 
         with self._lock:
             self._share = share
-            if self.handle is not None:
-                try:
-                    self.session.remove_torrent(self.handle)
-                except Exception:
-                    pass
+            old = self.handle
+            self.handle = None
+        if old is not None:
+            try:
+                self.session.remove_torrent(old)
+            except Exception:
+                pass
+
+        if not seed_mode:
+            self._truncate_longer_files(ti, mods_dir.parent)
+
+        with self._lock:
             self.handle = self.session.add_torrent(params)
         self._log("[V2] Торрент добавлен: сверка локальных файлов…")
+
+    def _truncate_longer_files(self, ti, save_path: Path) -> int:
+        """
+        libtorrent не укорачивает существующий файл, если он длиннее файла в торренте:
+        куски проверяются и докачиваются, а старый хвост остаётся. ModSync видит другой
+        размер и предлагает обновление бесконечно — лечилось только удалением мода.
+        Обрезаем до размера из торрента заранее, начало файла libtorrent затем проверит.
+        """
+        fi = ti.files()
+        fixed = 0
+        for idx in range(fi.num_files()):
+            try:
+                if fi.file_flags(idx) & lt.file_storage.flag_pad_file:
+                    continue
+            except Exception:
+                pass
+            want = fi.file_size(idx)
+            p = save_path / fi.file_path(idx)
+            try:
+                have = p.stat().st_size
+            except OSError:
+                continue
+            if have <= want:
+                continue
+            # прежний торрент закрывает файлы асинхронно — даём ему время
+            for attempt in range(25):
+                try:
+                    with open(p, "r+b") as f:
+                        f.truncate(want)
+                    fixed += 1
+                    self._log(f"[V2] Укорочен {fi.file_path(idx)}: {have} → {want} байт")
+                    break
+                except OSError as e:
+                    if attempt == 24:
+                        self._log(f"[V2] Не удалось укоротить {fi.file_path(idx)}: {e}")
+                    time.sleep(0.2)
+        return fixed
 
     # ---------- состояние ----------
 
@@ -1535,17 +1713,20 @@ def manifest_paths(manifest: dict) -> dict[str, dict]:
     return out
 
 
-def quick_local_diff(manifest: dict, mods_dir: Path) -> dict:
+def quick_local_diff(manifest: dict, mods_dir: Path, hash_cache: "HashCache | None" = None,
+                     progress_cb=None) -> dict:
     """
-    Быстрый дифф без хеширования (пути + размеры):
+    Дифф локальной папки с манифестом:
       missing  — в манифесте есть, на диске нет
-      changed  — размер отличается (точно другой файл)
-      maybe    — размер совпал (проверится хешами при обновлении)
-      orphans  — на диске есть, в манифесте нет (кроме disabled_mods)
-    Возвращает агрегаты по модам и плоские списки.
+      changed  — размер отличается или (с hash_cache) содержимое не совпало с root
+      maybe    — размер совпал; с hash_cache — совпал и хеш
+      orphans  — на диске есть, в манифесте нет (кроме disabled_mods и масок exclude)
+    Без hash_cache файл того же размера с другим содержимым считался бы актуальным
+    и никогда не обновлялся. progress_cb(done, total) — ход хеширования.
     """
     mods_dir = Path(mods_dir)
     want = manifest_paths(manifest)
+    exclude = normalize_exclude_patterns(manifest.get("exclude", []))
 
     have: dict[str, int] = {}
     if mods_dir.is_dir():
@@ -1554,19 +1735,40 @@ def quick_local_diff(manifest: dict, mods_dir: Path) -> dict:
             for fn in filenames:
                 p = Path(dirpath) / fn
                 rel = p.relative_to(mods_dir).as_posix()
+                if path_excluded(rel, exclude):
+                    continue
                 try:
                     have[rel.casefold()] = p.stat().st_size
                 except OSError:
                     continue
 
     missing, changed, maybe, orphans = [], [], [], []
+    same_size = []
     for key, entry in want.items():
         if key not in have:
             missing.append(entry["path"])
         elif have[key] != entry["size"]:
             changed.append(entry["path"])
         else:
-            maybe.append(entry["path"])
+            same_size.append(entry)
+
+    if hash_cache is None:
+        maybe = [e["path"] for e in same_size]
+    else:
+        total = len(same_size)
+        for i, entry in enumerate(same_size, 1):
+            try:
+                root = hash_cache.root(mods_dir / entry["path"])
+            except OSError:
+                changed.append(entry["path"])
+                continue
+            if entry.get("root") and root != entry["root"]:
+                changed.append(entry["path"])
+            else:
+                maybe.append(entry["path"])
+            if progress_cb and (i == total or i % 50 == 0):
+                progress_cb(i, total)
+        hash_cache.save()
     want_keys = set(want.keys())
     for key in have:
         if key not in want_keys:
@@ -1605,12 +1807,15 @@ def finalize_build(manifest: dict, mods_dir: Path, log_cb=None) -> None:
         (mods_dir / d).mkdir(parents=True, exist_ok=True)
 
     want_keys = set(manifest_paths(manifest).keys())
+    exclude = normalize_exclude_patterns(manifest.get("exclude", []))
     orphan_files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(mods_dir):
         dirnames[:] = [x for x in dirnames if x.lower() != "disabled_mods"]
         for fn in filenames:
             p = Path(dirpath) / fn
             rel = p.relative_to(mods_dir).as_posix()
+            if path_excluded(rel, exclude):
+                continue  # данные, которые игра пишет сама (сохранения мода и т.п.) — не наши
             if rel.casefold() not in want_keys:
                 orphan_files.append(p)
 

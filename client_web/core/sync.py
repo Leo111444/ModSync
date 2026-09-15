@@ -16,7 +16,7 @@ from pathlib import Path
 
 import modsync_v2
 
-from .config import (APP_VERSION, CHECK_INTERVAL_OPTIONS_MIN, DEFAULT_CHECK_INTERVAL_MIN,
+from .config import (APP_VERSION, APPDATA_DIR, CHECK_INTERVAL_OPTIONS_MIN, DEFAULT_CHECK_INTERVAL_MIN,
                      GITHUB_REPO, MASTER_SERVER_URL, read_config, write_config)
 from .events import EventBus, RepeatingTimer, run_async
 from .game import (is_game_running, local_top_dirs, move_to_disabled,
@@ -91,6 +91,9 @@ class SyncController:
         self._play_lock = threading.Lock()
         self._play_running = False
         self.play_step = "idle"
+
+        # хеши локальных файлов: сверка содержимого без полного перечитывания модов
+        self.hash_cache = modsync_v2.HashCache(APPDATA_DIR / "hash_cache.json")
 
         # таймеры (замена QTimer)
         self.poll_timer = RepeatingTimer(1.0, self._v2_poll, "v2-poll", bus)
@@ -289,7 +292,7 @@ class SyncController:
         self.heartbeat_timer.start()
         self.apply_autocheck_settings()
         self.refresh_game_status()
-        self.log(f"[APP] ModSync client v{APP_VERSION}")
+        self.log(f"[APP] ModSync Launcher v{APP_VERSION}")
         run_async(self.fetch_server_list, name="server-list", bus=self.bus)
         run_async(self.check_github_release, name="gh-check", bus=self.bus)
         if bool(self.cfg.get("p2p_share", True)):
@@ -318,7 +321,7 @@ class SyncController:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             req = urllib.request.Request(
                 MASTER_SERVER_URL + "/ms/servers",
-                headers={"User-Agent": f"ModSync-Client/{APP_VERSION}"})
+                headers={"User-Agent": f"ModSync-Launcher/{APP_VERSION}"})
             with opener.open(req, timeout=8) as resp:
                 raw = json.loads(resp.read())
             if isinstance(raw, list):
@@ -373,17 +376,24 @@ class SyncController:
                 self.start_check("auto")
 
     def check_github_release(self) -> None:
+        def ver(s):
+            try:
+                return tuple(int(x) for x in s.split("."))
+            except Exception:
+                return (0,)
         try:
             url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-            with urllib.request.urlopen(url, timeout=10) as r:
+            req = urllib.request.Request(url, headers={"User-Agent": f"ModSync-Launcher/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=10) as r:
                 data = json.loads(r.read())
-            tag = data.get("tag_name", "").lstrip("v")
-            if tag and tag > APP_VERSION:
+            tag = data.get("tag_name", "").lstrip("vV")
+            if tag and ver(tag) > ver(APP_VERSION):
                 self.bus.emit("github", {"state": "update", "version": tag})
             else:
                 self.bus.emit("github", {"state": "uptodate", "version": tag})
-        except Exception:
-            pass
+        except Exception as e:
+            self.log(f"[APP] GitHub check failed: {e}")
+            self.bus.emit("github", {"state": "error"})
 
     def refresh_game_status(self) -> None:
         running = is_game_running()
@@ -549,7 +559,7 @@ class SyncController:
 
             self.bus.status(self.tr("st_scan_files"))
             mods_root = Path(mods_dir)
-            qd = modsync_v2.quick_local_diff(manifest, mods_root)
+            qd = self._local_diff(manifest, mods_root)
 
             mod_fp = mod_fingerprints(manifest)
             self.server_mods = [{"id": name, "hash": fp, "size_bytes": 0, "files_count": 0}
@@ -579,6 +589,7 @@ class SyncController:
                 self.bus.status(self.tr("st_update_ready"))
             else:
                 self.bus.status(self.tr("st_up_to_date"))
+                self._mark_build_applied(build["build_id"])
                 if self.cfg.get("p2p_share", True) and self.v2_engine is None:
                     try:
                         torrent_bytes = modsync_v2.fetch_bytes(b + "/api/v2/torrent")
@@ -595,6 +606,27 @@ class SyncController:
         finally:
             self.set_busy(False)
         return ok
+
+    def _local_diff(self, manifest: dict, mods_root) -> dict:
+        """Сверка с манифестом по размеру и содержимому; ход хеширования — в статусе."""
+        def progress(done: int, total: int):
+            if total:
+                self.bus.status(self.tr("st_hashing", pct=int(done * 100 / total)))
+        return modsync_v2.quick_local_diff(manifest, Path(mods_root), hash_cache=self.hash_cache,
+                                           progress_cb=progress)
+
+    def _mark_build_applied(self, build_id: str) -> None:
+        """
+        Моды совпадают со сборкой. Раньше номер запоминался только после загрузки,
+        и после проверки, где качать нечего, автопроверка каждый раз писала «доступны обновления».
+        """
+        build_id = str(build_id or "").strip()
+        if not build_id or self.cfg.get("last_server_manifest_hash") == build_id:
+            return
+        self.cfg["last_server_manifest_hash"] = build_id
+        self.cfg["pending_update"] = False
+        self.cfg["pending_update_hash"] = ""
+        self.save_config()
 
     def _build_local_map(self, mods_root: Path, mod_fp: dict, bad_mods: set) -> dict:
         """Карта локальных модов: отпечаток сервера, local-differs или extra."""
@@ -696,7 +728,7 @@ class SyncController:
             strict_cleanup_to_disabled(mods_root, server_ids, self.log)
 
             manifest = self.v2_manifest or {}
-            qd = modsync_v2.quick_local_diff(manifest, mods_root)
+            qd = self._local_diff(manifest, mods_root)
             mod_fp = mod_fingerprints(manifest)
             bad_mods = set(qd["by_mod_missing"]) | set(qd["by_mod_changed"])
             orphan_tops = sorted({p.split("/", 1)[0] for p in qd["orphans"]
@@ -711,6 +743,7 @@ class SyncController:
             })
             if not bad_mods and not orphan_tops:
                 self.toast(self.tr("toast_extras_moved"))
+                self._mark_build_applied((self.v2_build or {}).get("build_id", ""))
         except Exception as e:
             self.error(str(e))
         finally:
@@ -965,7 +998,7 @@ class SyncController:
             self.bus.status(self.tr("st_applying"))
             modsync_v2.finalize_build(manifest, mods_dir, log_cb=self.log)
 
-            qd = modsync_v2.quick_local_diff(manifest, mods_dir)
+            qd = self._local_diff(manifest, mods_dir)
             verified = not qd["need_update"]
             if qd["need_update"]:
                 self.log(f"[VERIFY] NOT OK: missing={len(qd['missing'])} "

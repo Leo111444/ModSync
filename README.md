@@ -3,13 +3,13 @@
 <div align="center">
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)
-![PyQt6](https://img.shields.io/badge/GUI-PyQt6-green?logo=qt&logoColor=white)
+![pywebview](https://img.shields.io/badge/GUI-pywebview%20%2B%20WebView2-green)
 ![libtorrent](https://img.shields.io/badge/P2P-libtorrent-orange)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 ![Game](https://img.shields.io/badge/Game-7%20Days%20to%20Die-red)
 
-**A mod synchronization tool for 7 Days to Die servers.**  
-Host your modpack — your players always get the right files automatically.
+**A game launcher and mod synchronization tool for 7 Days to Die servers.**
+Host your modpack, and your players always join with the right files.
 
 [🇷🇺 Русская версия](#-русская-версия)
 
@@ -19,104 +19,94 @@ Host your modpack — your players always get the right files automatically.
 
 ## Overview
 
-ModSync is a client-server application that keeps mod files in sync between a server host and players. The host runs `server_app.py`, points it at the Mods folder, and shares the address. Players run `client_app.py`, enter the address, and their mods are automatically updated.
+ModSync has two applications:
 
-**v2** distributes files over BitTorrent — players seed to each other while downloading, so the host's bandwidth is not the bottleneck. An embedded tracker and a fallback HTTP protocol run on the same port simultaneously.
+- **ModSync Server** runs next to the dedicated server. It watches the `Mods` folder, publishes a build and seeds it over BitTorrent.
+- **ModSync Launcher** is used by players. It syncs mods with the selected server, launches the game with or without EAC, and connects to the server.
+
+Servers announce themselves to the master server on [bar7dtd.ru](http://bar7dtd.ru). Players pick a server from the list or enter an address manually.
 
 ---
 
 ## Features
 
-- **P2P distribution** — BitTorrent sync via embedded libtorrent tracker; players seed to each other
-- **Automatic sync** — client downloads only what changed, verified by per-file hash manifest
-- **UPnP / NAT-PMP** — automatic port forwarding for inbound P2P connections
-- **Steam ID whitelist** — control who can connect; supports external auth URL
-- **Live file watching** — server detects new/changed mods automatically, no restart needed
-- **Auto-publish on server restart** — detects 7DaysToDieServer.exe restart and re-publishes
-- **Dark glassmorphism UI** — PyQt6 with EN/RU localisation
-- **Dual protocol** — v2 BitTorrent + v1 HTTP fallback on the same port
+**Launcher**
+
+- **Play button**: sync mods → launch the game → wait for the main menu → connect via `steam://connect`. After that the launcher minimizes to the tray.
+- **Launch options**: EAC on/off, skip intro, custom arguments.
+- **Server list** from the master server, showing online count, game port, EAC and password flags.
+- **First-run wizard** covering language and rules, the game path, server, Steam account and sync mode.
+- **Incremental sync**: only changed files are downloaded, checked against content hashes.
+- **P2P seeding** helps other players download faster, and it can be disabled.
+
+**Server**
+
+- **P2P distribution** with an embedded tracker and libtorrent seeding.
+- **Live file watching**: republishes only when mod content actually changes.
+- **Exclude masks**: files such as `*/Saves/*` or `*.log` never become part of a build.
+- **Auto-publish on server restart**: detects when `7DaysToDieServer.exe` restarts.
+- **Steam ID whitelist** or an external auth URL.
+- **UPnP / NAT-PMP** port forwarding.
+- **Master server announce** of the game port, EAC state and password flag.
+
+Both apps have a dark UI with EN/RU localization and a tray icon.
 
 ---
 
 ## Downloads
 
-Pre-built Windows executables (no Python required) on the [Releases](https://github.com/Leo111444/ModSync/releases) page.
+Pre-built Windows executables are on the [Releases](https://github.com/Leo111444/ModSync/releases) page, so you don't need Python.
+Extract the zip and keep the `_internal` folder next to the `.exe`.
 
-Download and extract the zip — keep the `_internal` folder next to the `.exe`.
-
----
-
-## Requirements (running from source)
-
-- Python 3.10+
-- PyQt6
-- libtorrent (Python bindings)
-
-```bash
-pip install -r requirements.txt
-```
+Both apps need the Microsoft Edge WebView2 Runtime. It is preinstalled on Windows 10/11.
 
 ---
 
 ## Running from source
 
 ```bash
-python server_app.py   # server GUI
-python client_app.py   # client GUI
+pip install -r requirements.txt
+
+python server_web/main.py   # ModSync Server
+python client_web/main.py   # ModSync Launcher
 ```
+
+Requirements: Python 3.10+, libtorrent, pywebview, pystray, Pillow, watchdog.
 
 ---
 
 ## Building executables
 
+Run from the app folder (`client_web` or `server_web`):
+
 ```bash
 pip install pyinstaller
-pyinstaller --onefile --windowed --name ModSync-Server server_app.py
-pyinstaller --onefile --windowed --name ModSync-Client client_app.py
+pyinstaller --noconfirm --windowed --name "ModSync Launcher" --icon favicon.ico ^
+  --paths .. --add-data "ui;ui" --add-data "favicon.ico;." main.py
 ```
+
+For the server, use `--name "ModSync Server"`.
 
 ---
 
-## Usage
-
-### Server (host)
-
-1. Point to your `Mods` folder
-2. Set port (default 8766; open it in your router or let UPnP handle it)
-3. Add player Steam IDs to the whitelist (or switch to Open mode)
-4. Click **Publish** — server builds a torrent snapshot and starts seeding
-5. Share your external IP and port with players
-
-### Client (players)
-
-1. Enter the server address (`ip:port`)
-2. Enter your Steam ID
-3. Click **Check** — missing or outdated mods download automatically via P2P
-4. Enable **P2P sharing** to seed to other players while they download
-
----
-
-## How it works (v2)
+## How it works
 
 ```
-Server                              Clients
+Server                              Launcher
   │                                    │
-  ├─ Scans Mods folder                 │
+  ├─ Watches Mods folder               │
   ├─ Builds torrent snapshot           │
-  ├─ Starts seeding (libtorrent)       │
-  ├─ Embedded tracker /announce        │
+  ├─ Seeds (libtorrent) + /announce    │
+  ├─ Announces to master server ──►  bar7dtd.ru ◄── server list
   │                                    │
-  │   ◄── GET /api/v2/build ───────────┤  check current build hash
-  │   ◄── GET /api/v2/manifest ────────┤  download file list + hashes
-  │   ◄── GET /api/v2/torrent ─────────┤  download .torrent file
+  │   ◄── GET /api/v2/build ───────────┤  current build id
+  │   ◄── GET /api/v2/manifest ────────┤  file list + hashes
+  │   ◄── GET /api/v2/torrent ─────────┤  .torrent file
+  │   ←────── BitTorrent P2P ─────────►│  pieces from server and peers
   │                                    │
-  │   ◄── /announce ───────────────────┤  peer announces to tracker
-  │   ──── compact peer list ──────►   │  tracker returns swarm
-  │                                    │
-  │   ←────── BitTorrent P2P ─────────►│  peers exchange pieces
+  │                                    ├─ launches 7DaysToDie(_EAC).exe
+  │   ◄──── steam://connect/ip:port ───┤  joins the game server
 ```
-
-The v1 HTTP protocol (`GET /manifest`, `GET /mod/<id>`) remains available as fallback.
 
 ---
 
@@ -124,9 +114,17 @@ The v1 HTTP protocol (`GET /manifest`, `GET /mod/<id>`) remains available as fal
 
 ```
 ModSync/
-├── server_app.py    # Server GUI + embedded HTTP server + SQLite
-├── client_app.py    # Client GUI + sync logic
-└── modsync_v2.py    # Shared: BitTorrent engine, tracker, build pipeline
+├── modsync_v2.py          # Shared core: BitTorrent engine, tracker, builds, master client
+├── client_web/            # ModSync Launcher
+│   ├── main.py            # window + tray
+│   ├── api.py             # JS ↔ Python bridge
+│   ├── core/              # sync, game launch, Steam, config, i18n
+│   └── ui/                # index.html, app.js, style.css
+└── server_web/            # ModSync Server
+    ├── main.py
+    ├── api.py
+    ├── core/              # HTTP server, controller, file watcher, i18n
+    └── ui/
 ```
 
 ---
@@ -142,8 +140,8 @@ MIT
 
 <div align="center">
 
-**Инструмент синхронизации модов для серверов 7 Days to Die.**  
-Ведёшь сервер — игроки всегда получают актуальные моды автоматически.
+**Лаунчер игры и синхронизация модов для серверов 7 Days to Die.**
+Ведёшь сервер, и игроки всегда заходят с актуальными модами.
 
 </div>
 
@@ -151,104 +149,94 @@ MIT
 
 ## О проекте
 
-ModSync — клиент-серверное приложение для синхронизации модов. Владелец сервера запускает `server_app.py`, указывает папку с модами и сообщает адрес. Игроки запускают `client_app.py`, вводят адрес — моды обновляются автоматически.
+ModSync состоит из двух приложений:
 
-**v2** раздаёт файлы через BitTorrent: игроки сидируют друг другу в процессе загрузки, поэтому канал хоста не является узким местом. Встроенный трекер и резервный HTTP-протокол работают на одном порту одновременно.
+- **ModSync Server** работает рядом с выделенным сервером. Он следит за папкой `Mods`, публикует сборку и раздаёт её через BitTorrent.
+- **ModSync Launcher** нужен игрокам. Он синхронизирует моды с выбранным сервером, запускает игру с EAC или без и подключается к серверу.
+
+Серверы регистрируются на мастер-сервере [bar7dtd.ru](http://bar7dtd.ru). Игрок выбирает сервер из списка или вводит адрес вручную.
 
 ---
 
 ## Возможности
 
-- **P2P-раздача** — синхронизация через BitTorrent (libtorrent) со встроенным трекером
-- **Автоматическая синхронизация** — клиент скачивает только изменившиеся файлы
-- **UPnP / NAT-PMP** — автоматический проброс портов для входящих P2P-соединений
-- **Whitelist Steam ID** — контроль доступа; поддержка внешнего URL авторизации
-- **Слежение за файлами** — сервер обнаруживает изменения без перезапуска
-- **Авто-публикация при рестарте** — определяет перезапуск 7DaysToDieServer.exe и переиздаёт сборку
-- **Тёмный glassmorphism UI** — PyQt6, EN/RU
-- **Двойной протокол** — v2 BitTorrent + v1 HTTP-резерв на одном порту
+**Лаунчер**
+
+- **Кнопка «Играть»**: синхронизация модов → запуск игры → ожидание главного меню → подключение через `steam://connect`. Затем лаунчер сворачивается в трей.
+- **Параметры запуска**: EAC вкл/выкл, пропуск заставки, свои аргументы.
+- **Список серверов** с мастер-сервера: онлайн, игровой порт, EAC и пароль.
+- **Мастер первого запуска**: язык и правила, путь к игре, сервер, аккаунт Steam, режим синхронизации.
+- **Инкрементальная синхронизация**: скачиваются только изменённые файлы, проверка идёт по хэшу содержимого.
+- **P2P-раздача** помогает другим игрокам качать быстрее. Её можно отключить.
+
+**Сервер**
+
+- **P2P-раздача** со встроенным трекером через libtorrent.
+- **Слежение за файлами**: сборка переиздаётся, только если содержимое модов действительно изменилось.
+- **Маски исключений**: файлы вроде `*/Saves/*` или `*.log` не попадают в сборку.
+- **Авто-публикация при рестарте**: сервер замечает перезапуск `7DaysToDieServer.exe`.
+- **Whitelist Steam ID** или внешний URL авторизации.
+- **UPnP / NAT-PMP** для проброса порта.
+- **Анонс на мастер-сервер** игрового порта, режима EAC и признака пароля.
+
+У обоих приложений тёмный интерфейс, локализация EN/RU и иконка в трее.
 
 ---
 
 ## Скачать
 
-Готовые `.exe` для Windows (Python не нужен) — на странице [Releases](https://github.com/Leo111444/ModSync/releases).
+Готовые `.exe` для Windows лежат на странице [Releases](https://github.com/Leo111444/ModSync/releases), Python для них не нужен.
+Распакуй zip и оставь папку `_internal` рядом с `.exe`.
 
-Скачай и распакуй zip — папку `_internal` оставь рядом с `.exe`.
-
----
-
-## Требования (запуск из исходников)
-
-- Python 3.10+
-- PyQt6
-- libtorrent (Python-биндинги)
-
-```bash
-pip install -r requirements.txt
-```
+Обоим приложениям нужен Microsoft Edge WebView2 Runtime. В Windows 10/11 он уже установлен.
 
 ---
 
 ## Запуск из исходников
 
 ```bash
-python server_app.py   # GUI сервера
-python client_app.py   # GUI клиента
+pip install -r requirements.txt
+
+python server_web/main.py   # ModSync Server
+python client_web/main.py   # ModSync Launcher
 ```
+
+Требования: Python 3.10+, libtorrent, pywebview, pystray, Pillow, watchdog.
 
 ---
 
 ## Сборка в EXE
 
+Команда запускается из папки приложения (`client_web` или `server_web`):
+
 ```bash
 pip install pyinstaller
-pyinstaller --onefile --windowed --name ModSync-Server server_app.py
-pyinstaller --onefile --windowed --name ModSync-Client client_app.py
+pyinstaller --noconfirm --windowed --name "ModSync Launcher" --icon favicon.ico ^
+  --paths .. --add-data "ui;ui" --add-data "favicon.ico;." main.py
 ```
+
+Для сервера укажи `--name "ModSync Server"`.
 
 ---
 
-## Использование
-
-### Сервер (хост)
-
-1. Укажи путь к папке `Mods`
-2. Задай порт (по умолчанию 8766; открой в роутере или доверь UPnP)
-3. Добавь Steam ID игроков в whitelist (или переключись в режим Open)
-4. Нажми **Publish** — сервер создаёт снапшот-торрент и начинает сидировать
-5. Сообщи игрокам внешний IP и порт
-
-### Клиент (игроки)
-
-1. Введи адрес сервера (`ip:port`)
-2. Введи свой Steam ID
-3. Нажми **Check** — недостающие моды загружаются через P2P
-4. Включи **P2P sharing** чтобы сидировать другим игрокам
-
----
-
-## Как это работает (v2)
+## Как это работает
 
 ```
-Сервер                              Клиенты
+Сервер                              Лаунчер
   │                                    │
-  ├─ Сканирует папку модов             │
+  ├─ Следит за папкой Mods             │
   ├─ Создаёт торрент-снапшот           │
-  ├─ Начинает сидировать               │
-  ├─ Встроенный трекер /announce       │
+  ├─ Раздаёт (libtorrent) + /announce  │
+  ├─ Анонс на мастер-сервер ──►  bar7dtd.ru ◄── список серверов
   │                                    │
-  │   ◄── GET /api/v2/build ───────────┤  проверка хэша сборки
+  │   ◄── GET /api/v2/build ───────────┤  текущая сборка
   │   ◄── GET /api/v2/manifest ────────┤  список файлов с хэшами
-  │   ◄── GET /api/v2/torrent ─────────┤  скачать .torrent
+  │   ◄── GET /api/v2/torrent ─────────┤  .torrent
+  │   ←────── BitTorrent P2P ─────────►│  куски от сервера и пиров
   │                                    │
-  │   ◄── /announce ───────────────────┤  пир анонсирует себя
-  │   ──── список пиров ─────────────► │  трекер возвращает рой
-  │                                    │
-  │   ←────── BitTorrent P2P ─────────►│  пиры обмениваются кусками
+  │                                    ├─ запускает 7DaysToDie(_EAC).exe
+  │   ◄──── steam://connect/ip:port ───┤  подключение к игровому серверу
 ```
-
-Протокол v1 (`GET /manifest`, `GET /mod/<id>`) доступен как резервный.
 
 ---
 
@@ -256,9 +244,17 @@ pyinstaller --onefile --windowed --name ModSync-Client client_app.py
 
 ```
 ModSync/
-├── server_app.py    # GUI сервера + встроенный HTTP-сервер + SQLite
-├── client_app.py    # GUI клиента + логика синхронизации
-└── modsync_v2.py    # Общий модуль: BitTorrent-движок, трекер, пайплайн сборки
+├── modsync_v2.py          # Общее ядро: BitTorrent, трекер, сборки, клиент мастер-сервера
+├── client_web/            # ModSync Launcher
+│   ├── main.py            # окно + трей
+│   ├── api.py             # мост JS ↔ Python
+│   ├── core/              # синхронизация, запуск игры, Steam, настройки, i18n
+│   └── ui/                # index.html, app.js, style.css
+└── server_web/            # ModSync Server
+    ├── main.py
+    ├── api.py
+    ├── core/              # HTTP-сервер, контроллер, слежение за файлами, i18n
+    └── ui/
 ```
 
 ---

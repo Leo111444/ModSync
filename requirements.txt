@@ -1,2 +1,5 @@
-PyQt6
 libtorrent
+pywebview
+pystray
+Pillow
+watchdog

@@ -40,3 +40,11 @@ test_client_download.py
 CLAUDE.md
 TODO_v2.md
 gitignore
+
+# Installer build output
+installer/work/
+installer/output/
+installer/build.log
+
+# Local site backups (not for the public repo)
+deploy/bar7dtd_backup_*/

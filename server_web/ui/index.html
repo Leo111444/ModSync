@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ModSync Server</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dash" viewBox="0 0 24 24"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .6 3.2 2.3 3.5 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.4 6.5a8 8 0 1 0 11.2 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-discord" viewBox="0 0 24 24"><path d="M19.3 5.4A16 16 0 0 0 15.4 4l-.5 1a14.7 14.7 0 0 0-5.8 0l-.5-1a16 16 0 0 0-3.9 1.4C2.3 9.1 1.6 12.7 2 16.3a16 16 0 0 0 4.8 2.4l1-1.6a10 10 0 0 1-1.6-.8l.4-.3a11.4 11.4 0 0 0 10.8 0l.4.3c-.5.3-1 .6-1.6.8l1 1.6a16 16 0 0 0 4.8-2.4c.5-4.2-.8-7.8-2.7-10.9zM8.8 14.1c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.8 2-1.7 2zm6.4 0c-1 0-1.7-.9-1.7-2s.8-2 1.7-2 1.8.9 1.7 2c0 1.1-.7 2-1.7 2z" fill="currentColor"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" fill="currentColor"/></symbol>
+  <symbol id="flag-ru" viewBox="0 0 30 20"><rect width="30" height="20" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#0039a6"/><rect y="13.33" width="30" height="6.67" fill="#d52b1e"/></symbol>
+  <symbol id="flag-en" viewBox="0 0 60 40"><clipPath id="flag-en-clip"><rect width="60" height="40"/></clipPath><g clip-path="url(#flag-en-clip)"><rect width="60" height="40" fill="#012169"/><path d="M0 0l60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0l60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="12"/><path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="7"/></g></symbol>
+</svg>
+
+<div class="shell">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <img class="brand-logo" src="logo.png" alt="">
+      <div>
+        <div class="brand-name">MODSYNC</div>
+        <div class="brand-sub">SERVER · 7 DAYS TO DIE</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="dash"><svg><use href="#i-dash"/></svg><span data-i18n="nav_dash"></span></button>
+      <button class="nav-item" data-page="mods"><svg><use href="#i-mods"/></svg><span data-i18n="nav_mods"></span><em id="nav-mods-badge" class="nav-badge hidden"></em></button>
+      <button class="nav-item" data-page="players"><svg><use href="#i-users"/></svg><span data-i18n="nav_players"></span><em id="nav-players-badge" class="nav-badge nav-badge-info hidden"></em></button>
+      <button class="nav-item" data-page="settings"><svg><use href="#i-settings"/></svg><span data-i18n="nav_settings"></span></button>
+      <button class="nav-item" data-page="log"><svg><use href="#i-log"/></svg><span data-i18n="nav_log"></span></button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="lang-switch" role="group">
+        <button class="lang-opt" data-lang="ru"><svg class="flag"><use href="#flag-ru"/></svg><span>Русский</span></button>
+        <button class="lang-opt" data-lang="en"><svg class="flag"><use href="#flag-en"/></svg><span>English</span></button>
+      </div>
+      <div class="foot-links">
+        <a href="#" data-url="http://bar7dtd.ru" title="bar7dtd.ru"><svg><use href="#i-globe"/></svg><span>bar7dtd</span></a>
+        <a href="#" data-url="https://discord.gg/B3zN2h7Ukf" title="Discord"><svg><use href="#i-discord"/></svg><span>Discord</span></a>
+        <a href="#" data-url="https://github.com/Leo111444/ModSync" title="GitHub"><svg><use href="#i-github"/></svg><span>GitHub</span></a>
+      </div>
+      <div class="foot-version">
+        <span id="sb-version"></span>
+        <a href="#" id="gh-status"></a>
+      </div>
+      <div id="side-status" class="side-status"><i></i><span></span></div>
+    </div>
+  </aside>
+
+  <main class="pages">
+
+    <!-- ── Обзор ─────────────────────────────────────────────── -->
+    <section id="page-dash" class="page page-scroll">
+      <div class="hero card">
+        <div class="hero-main">
+          <div class="status-dot" id="hero-dot"></div>
+          <div class="hero-text">
+            <div class="hero-label" data-i18n="grp_server_status"></div>
+            <h1 id="hero-title"></h1>
+            <div class="hero-addr">
+              <span id="hero-addr-ext" class="addr hidden"><em data-i18n="lbl_external"></em><code></code><button class="icon-btn" data-copy="ext" title=""><svg><use href="#i-copy"/></svg></button></span>
+              <span id="hero-addr-lan" class="addr hidden"><em data-i18n="lbl_lan"></em><code></code><button class="icon-btn" data-copy="lan" title=""><svg><use href="#i-copy"/></svg></button></span>
+              <span id="hero-ports" class="muted small"></span>
+            </div>
+          </div>
+        </div>
+        <button id="btn-power" class="power-btn"><svg><use href="#i-power"/></svg><span id="power-label"></span></button>
+      </div>
+
+      <div class="tiles">
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_build"></div>
+          <div id="tile-build" class="tile-value"></div>
+          <div id="tile-build-sub" class="tile-sub"></div>
+        </div>
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_seed"></div>
+          <div id="tile-seed" class="tile-value"></div>
+          <div id="tile-seed-sub" class="tile-sub"></div>
+        </div>
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_ms"></div>
+          <div id="tile-ms" class="tile-value"></div>
+          <div id="tile-ms-sub" class="tile-sub"></div>
+        </div>
+        <div class="tile card">
+          <div class="tile-label" data-i18n="tile_players"></div>
+          <div id="tile-players" class="tile-value"></div>
+          <div id="tile-players-sub" class="tile-sub"></div>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_build"></h2>
+          <p class="card-lead" data-i18n="lead_publish"></p>
+          <div id="publish-progress" class="progress hidden"><div id="publish-progress-fill" class="progress-fill"></div></div>
+          <div class="btn-row">
+            <button id="btn-publish" class="btn btn-accent btn-lg"><svg><use href="#i-upload"/></svg><span data-i18n="btn_publish"></span></button>
+            <button id="btn-scan" class="btn" data-i18n="btn_scan"></button>
+          </div>
+          <div class="switch-list">
+            <label class="opt">
+              <button id="dash-auto-publish" class="switch" role="switch" aria-checked="false"><span></span></button>
+              <span><b data-i18n="lbl_auto_publish"></b><small data-i18n="hint_auto_publish"></small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_game_server"></h2>
+          <dl class="kv">
+            <dt data-i18n="lbl_server_name_short"></dt><dd id="kv-name"></dd>
+            <dt data-i18n="lbl_game_port_short"></dt><dd id="kv-game-port"></dd>
+            <dt>EasyAntiCheat</dt><dd id="kv-eac"></dd>
+            <dt data-i18n="lbl_password"></dt><dd id="kv-password"></dd>
+            <dt data-i18n="lbl_access"></dt><dd id="kv-access"></dd>
+          </dl>
+          <div class="switch-list">
+            <label class="opt">
+              <button id="dash-listing" class="switch" role="switch" aria-checked="false"><span></span></button>
+              <span><b data-i18n="lbl_listing"></b><small data-i18n="hint_listing"></small></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Моды ──────────────────────────────────────────────── -->
+    <section id="page-mods" class="page hidden">
+      <div class="card toolbar">
+        <div>
+          <div class="toolbar-title" data-i18n="grp_tracked_mods"></div>
+          <div id="mods-summary" class="muted small"></div>
+        </div>
+        <div class="spacer"></div>
+        <input id="mods-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_mods">
+        <button id="btn-mods-all" class="btn btn-sm" data-i18n="btn_mods_all"></button>
+        <button id="btn-mods-none" class="btn btn-sm" data-i18n="btn_mods_none"></button>
+        <button id="btn-mods-apply" class="btn btn-sm btn-accent" data-i18n="btn_mods_apply" disabled></button>
+      </div>
+      <div id="mods-pending" class="note hidden" data-i18n="hint_mods_pending"></div>
+      <div class="card card-grow">
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-check"></th>
+                <th class="sortable" data-sort="id" data-i18n="th_mod_name"></th>
+                <th class="sortable num" data-sort="files" data-i18n="th_files"></th>
+                <th class="sortable num" data-sort="size" data-i18n="th_size"></th>
+              </tr>
+            </thead>
+            <tbody id="mods-body"></tbody>
+          </table>
+          <p id="mods-empty" class="empty hidden" data-i18n="lbl_no_mods"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Игроки ────────────────────────────────────────────── -->
+    <section id="page-players" class="page hidden">
+      <div class="segmented">
+        <button class="seg active" data-seg="clients"><span data-i18n="tab_clients"></span><em id="seg-clients-count"></em></button>
+        <button class="seg" data-seg="whitelist"><span data-i18n="tab_whitelist"></span><em id="seg-wl-count"></em></button>
+        <button class="seg" data-seg="blacklist"><span data-i18n="tab_blacklist"></span><em id="seg-bl-count"></em></button>
+      </div>
+
+      <div id="seg-clients" class="seg-panel card card-grow">
+        <div class="table-tools">
+          <span class="muted small" data-i18n="hint_clients"></span>
+          <div class="spacer"></div>
+          <input id="clients-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_players">
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th data-i18n="th_steamid"></th>
+                <th data-i18n="th_status"></th>
+                <th data-i18n="th_last_seen"></th>
+                <th data-i18n="th_ip"></th>
+                <th data-i18n="th_build"></th>
+                <th data-i18n="th_p2p"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="clients-body"></tbody>
+          </table>
+          <p id="clients-empty" class="empty hidden" data-i18n="lbl_no_clients"></p>
+        </div>
+      </div>
+
+      <div id="seg-whitelist" class="seg-panel hidden">
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_access"></h2>
+          <div class="mode-pick">
+            <button class="mode-card" data-mode="open">
+              <b data-i18n="btn_mode_open"></b>
+              <small data-i18n="tip_mode_open"></small>
+            </button>
+            <button class="mode-card" data-mode="whitelist">
+              <b data-i18n="btn_mode_wl"></b>
+              <small data-i18n="tip_mode_wl"></small>
+            </button>
+          </div>
+          <div id="wl-config" class="wl-config">
+            <div class="field">
+              <label class="field-label" data-i18n="lbl_auth_url"></label>
+              <input id="auth-url" class="input grow" type="text" data-i18n-ph="ph_auth_url">
+            </div>
+            <div class="field">
+              <label class="field-label" data-i18n="lbl_auth_key"></label>
+              <input id="auth-key" class="input grow" type="password" autocomplete="off">
+              <button id="btn-sync-auth" class="btn" data-i18n="btn_sync_auth"></button>
+            </div>
+            <div class="field field-offset">
+              <span id="auth-status" class="muted small"></span>
+              <div class="spacer"></div>
+              <button id="btn-guide" class="btn btn-ghost btn-sm" data-i18n="btn_instr"></button>
+            </div>
+          </div>
+        </div>
+        <div class="card card-grow">
+          <div class="table-tools">
+            <span class="toolbar-title" data-i18n="lbl_whitelist"></span>
+            <div class="spacer"></div>
+            <input id="wl-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_players">
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th data-i18n="th_steamid"></th><th></th></tr></thead>
+              <tbody id="wl-body"></tbody>
+            </table>
+            <p id="wl-empty" class="empty hidden" data-i18n="lbl_wl_empty"></p>
+          </div>
+        </div>
+      </div>
+
+      <div id="seg-blacklist" class="seg-panel card card-grow hidden">
+        <div class="table-tools">
+          <span class="toolbar-title" data-i18n="lbl_blacklist"></span>
+          <div class="spacer"></div>
+          <input id="bl-input" class="input input-sm" type="text" inputmode="numeric" data-i18n-ph="ph_ban_steamid">
+          <button id="btn-bl-add" class="btn btn-sm btn-danger" data-i18n="btn_ban"></button>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th data-i18n="th_steamid"></th><th data-i18n="th_banned_at"></th><th data-i18n="th_reason"></th><th></th></tr></thead>
+            <tbody id="bl-body"></tbody>
+          </table>
+          <p id="bl-empty" class="empty hidden" data-i18n="lbl_bl_empty"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Настройки ─────────────────────────────────────────── -->
+    <section id="page-settings" class="page page-scroll hidden">
+      <div class="settings-grid">
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_folders"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_mods_path"></label>
+            <input id="set-mods-path" class="input grow" type="text">
+            <button id="btn-select-mods" class="btn" data-i18n="btn_select"></button>
+          </div>
+          <p class="hint field-offset" data-i18n="tip_mods_path"></p>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_serverconfig"></label>
+            <input id="set-serverconfig" class="input grow" type="text" readonly>
+            <button id="btn-select-serverconfig" class="btn" data-i18n="btn_select"></button>
+          </div>
+          <p class="hint field-offset" data-i18n="tip_serverconfig"></p>
+          <div class="field field-offset">
+            <button id="btn-open-appdata" class="btn btn-ghost btn-sm" data-i18n="btn_open_appdata"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_listing"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_server_name"></label>
+            <input id="set-server-name" class="input grow" type="text" maxlength="128">
+          </div>
+          <p class="hint field-offset" data-i18n="tip_server_name"></p>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_game_port"></label>
+            <input id="set-game-port" class="input input-port" type="text" inputmode="numeric" maxlength="5">
+            <span class="hint" data-i18n="tip_game_port"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_listing"></label>
+            <button id="set-listing" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span id="set-ms-status" class="hint"></span>
+            <button id="btn-ms-help" class="btn btn-ghost btn-sm">?</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_network"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_port"></label>
+            <input id="set-port" class="input input-port" type="text" inputmode="numeric" maxlength="5">
+            <label class="inline-opt">
+              <button id="set-auto-port" class="switch switch-sm" role="switch" aria-checked="false"><span></span></button>
+              <span data-i18n="lbl_auto_port"></span>
+            </label>
+          </div>
+          <p class="hint field-offset" data-i18n="tip_port"></p>
+          <p id="port-locked" class="note field-offset hidden" data-i18n="hint_port_locked"></p>
+          <div class="field">
+            <label class="field-label">UPnP</label>
+            <button id="set-upnp" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span id="set-upnp-status" class="hint"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_autostart"></label>
+            <button id="set-autostart" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="tip_autostart"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" data-i18n="grp_publishing"></h2>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_auto_publish"></label>
+            <button id="set-auto-publish" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="hint_auto_publish"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_restart_watch"></label>
+            <button id="set-restart-watch" class="switch" role="switch" aria-checked="false"><span></span></button>
+            <span class="hint" data-i18n="hint_restart_watch"></span>
+          </div>
+          <div class="field">
+            <label class="field-label" data-i18n="lbl_restart_delay"></label>
+            <input id="set-restart-delay" class="input input-port" type="text" inputmode="numeric" maxlength="3">
+            <span class="hint" data-i18n="hint_restart_delay"></span>
+          </div>
+          <div class="field field-top">
+            <label class="field-label" data-i18n="lbl_exclude"></label>
+            <textarea id="set-exclude" class="input grow textarea" rows="3" spellcheck="false"></textarea>
+          </div>
+          <div class="field field-offset">
+            <span class="hint" data-i18n="hint_exclude"></span>
+            <button id="btn-exclude-default" class="btn btn-ghost btn-sm" data-i18n="btn_reset_default"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Лог ───────────────────────────────────────────────── -->
+    <section id="page-log" class="page hidden">
+      <div class="card toolbar">
+        <input id="log-filter" class="input input-sm grow" type="text" data-i18n-ph="ph_filter_log">
+        <label class="inline-opt">
+          <button id="log-hide-tracker" class="switch switch-sm" role="switch" aria-checked="true"><span></span></button>
+          <span data-i18n="lbl_hide_tracker"></span>
+        </label>
+        <button id="btn-copy-log" class="btn btn-sm" data-i18n="btn_copy_log"></button>
+        <button id="btn-clear-log" class="btn btn-sm" data-i18n="btn_clear_log"></button>
+      </div>
+      <div class="card card-grow">
+        <div id="log-scroll" class="log-scroll"><div id="log-view" class="log-view"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+
+<div id="modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3 id="modal-title" class="modal-title"></h3>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-actions" class="modal-actions"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

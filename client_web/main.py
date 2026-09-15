@@ -1,5 +1,5 @@
 """
-ModSync Client — точка входа.
+ModSync Launcher — точка входа.
 Интерфейс рисует системный WebView2, логика остаётся на Python.
 """
 import os
@@ -26,30 +26,19 @@ from api import Api  # noqa: E402
 from core.config import APP_VERSION, resource_path, setup_file_logging  # noqa: E402
 from core.events import EventBus  # noqa: E402
 
-WINDOW_TITLE = "MODSYNC  //  7 DAYS TO DIE"
+WINDOW_TITLE = "ModSync Launcher"
 BACKGROUND = "#0e1016"
 
 
+ICON_PATH = resource_path("favicon.ico")
+
+
 def _make_icon_image():
-    """Иконка трея: берём favicon.ico, если он есть, иначе рисуем сами."""
-    from PIL import Image, ImageDraw
-
-    ico = resource_path("favicon.ico")
-    if ico.exists():
-        try:
-            return Image.open(ico)
-        except Exception:
-            pass
-
-    size = 64
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.ellipse((2, 2, size - 2, size - 2), fill=(14, 16, 22, 255),
-              outline=(34, 197, 94, 255), width=3)
-    # стрелка синхронизации вниз — намёк на загрузку модов
-    d.polygon([(32, 44), (20, 28), (27, 28), (27, 17), (37, 17), (37, 28), (44, 28)],
-              fill=(34, 197, 94, 255))
-    return img
+    from PIL import Image
+    try:
+        return Image.open(ICON_PATH)
+    except Exception:
+        return Image.new("RGBA", (64, 64), (34, 197, 94, 255))  # иконку потеряли при сборке — хоть что-то в трее
 
 
 def _apply_dark_titlebar(hwnd_title: str) -> None:
@@ -91,7 +80,7 @@ class Tray:
             pystray.MenuItem("Show", self._on_show, default=True),
             pystray.MenuItem("Quit", self._on_quit),
         )
-        self._icon = pystray.Icon("modsync", image, "ModSync Client", menu)
+        self._icon = pystray.Icon("modsync", image, "ModSync Launcher", menu)
         self._thread = threading.Thread(target=self._icon.run, name="tray", daemon=True)
         self._thread.start()
 
@@ -123,7 +112,7 @@ class Tray:
 
 def main() -> None:
     setup_file_logging()
-    print(f"[APP] starting ModSync client v{APP_VERSION}", flush=True)
+    print(f"[APP] starting ModSync Launcher v{APP_VERSION}", flush=True)
 
     bus = EventBus()
     api = Api(bus)
@@ -194,7 +183,8 @@ def main() -> None:
     webview.start(bootstrap, window, debug=bool(os.environ.get("MODSYNC_DEBUG")),
                   gui="edgechromium", private_mode=False,
                   storage_path=str(Path(os.environ.get("APPDATA", "."))
-                                   / "ModSyncClient" / "webview"))
+                                   / "ModSyncClient" / "webview"),
+                  icon=str(ICON_PATH) if ICON_PATH.exists() else None)
 
 
 if __name__ == "__main__":

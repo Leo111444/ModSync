@@ -11,8 +11,6 @@ MASTER_SERVER_URL = "https://bar7dtd.ru"
 APPDATA_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "ModSyncClient"
 CONFIG_PATH = APPDATA_DIR / "config.json"
 
-DEFAULT_GAME_EXE_STEAM = r"C:\Program Files (x86)\Steam\steamapps\common\7 Days to Die\7DaysToDie.exe"
-
 CHECK_INTERVAL_OPTIONS_MIN = [10, 30, 60]
 DEFAULT_CHECK_INTERVAL_MIN = 30
 
@@ -42,18 +40,6 @@ def read_config() -> dict:
 def write_config(cfg: dict) -> None:
     ensure_dirs()
     CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def human_bytes(n: int) -> str:
-    units = ["B", "KB", "MB", "GB", "TB"]
-    x = float(max(n, 0))
-    i = 0
-    while x >= 1024 and i < len(units) - 1:
-        x /= 1024
-        i += 1
-    if i == 0:
-        return f"{int(x)} {units[i]}"
-    return f"{x:.2f} {units[i]}"
 
 
 def setup_file_logging() -> None:
