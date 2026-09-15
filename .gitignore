@@ -48,3 +48,5 @@ installer/build.log
 
 # Local site backups (not for the public repo)
 deploy/bar7dtd_backup_*/
+deploy/7daystodie_description_v2.1.bbcode.txt
+deploy/7daystodie_description_v2.1.txt
