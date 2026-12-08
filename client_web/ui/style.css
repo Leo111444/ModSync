@@ -1099,3 +1099,122 @@ select.input option { background: var(--bg-elevated); color: var(--text); }
   .launch { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
 }
+
+/* ── Мои изменения ────────────────────────────────────────── */
+
+.chip.rs_kept, .status-pill.rs_kept   { color: #5fb8a8; }
+.chip.rs_local, .status-pill.rs_local { color: var(--blue); }
+
+.toolbar-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.card-title .count {
+  font-style: normal;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+.local-server-keep { margin: 10px 0 0; }
+.empty.empty-sm { padding: 10px 0 4px; text-align: left; }
+
+.keep-list { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow: auto; }
+
+.keep-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, .035);
+  border: 1px solid rgba(255, 255, 255, .05);
+}
+
+.keep-icon { width: 18px; height: 18px; flex: 0 0 auto; }
+.keep-icon.server { color: var(--amber-l); }
+.keep-icon.own { color: var(--blue); }
+
+.keep-main { flex: 1 1 auto; min-width: 0; }
+.keep-path {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.keep-status { font-size: 11.5px; margin-top: 2px; color: var(--text-dim); }
+.keep-status.warn   { color: var(--orange); }
+.keep-status.frozen { color: var(--amber-l); }
+.keep-status.own    { color: var(--blue); }
+
+.keep-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+
+.tree { display: flex; flex-direction: column; font-size: 12.5px; }
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding-right: 10px;
+  border-radius: 6px;
+}
+.tree-row:hover { background: rgba(255, 255, 255, .035); }
+.tree-row.marked { background: rgba(251, 191, 36, .05); }
+
+.tree-chev {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.tree-chev svg { width: 14px; height: 14px; transition: transform .12s ease; }
+.tree-chev.open svg { transform: rotate(90deg); }
+.tree-chev.leaf { cursor: default; }
+
+.tree-check { width: 15px; height: 15px; accent-color: var(--amber); cursor: pointer; }
+.tree-check:disabled { cursor: default; opacity: .6; }
+
+.tree-icon { width: 15px; height: 15px; color: var(--text-faint); flex: 0 0 auto; }
+.tree-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-name.dir { cursor: pointer; }
+
+.tree-tags { display: flex; gap: 4px; margin-left: 4px; flex: 1 1 auto; }
+
+.tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+  opacity: .9;
+}
+.tag.server  { color: var(--text-dim); }
+.tag.own     { color: var(--blue); }
+.tag.extra   { color: var(--violet); }
+.tag.skeep   { color: #5fb8a8; }
+.tag.frozen  { color: var(--amber-l); }
+.tag.differs { color: var(--orange); }
+
+.tree-size {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-faint);
+  min-width: 70px;
+  text-align: right;
+}

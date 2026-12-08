@@ -168,6 +168,8 @@ class ServerController:
             "restart_publish_delay": self.restart_delay(),
             "exclude_patterns": self.exclude_patterns,
             "exclude_patterns_default": list(modsync_v2.DEFAULT_EXCLUDE_PATTERNS),
+            "keep_local": self.keep_local,
+            "keep_local_published": self.keep_local_published(),
             "auth_mode": auth.get("auth_mode", "whitelist"),
             "auth_url": auth.get("auth_url", ""),
             "auth_key_set": bool(auth.get("auth_key", "")),
@@ -596,6 +598,98 @@ class ServerController:
         self.push_settings()
         return patterns
 
+    # ------------------------------------------------------------------
+    # «не перезаписывать у игроков»
+    # ------------------------------------------------------------------
+
+    @property
+    def keep_local(self) -> list[str]:
+        return modsync_v2.normalize_keep_entries(self.cfg.get("keep_local_patterns") or [])
+
+    def keep_local_published(self) -> bool:
+        """Список уже в опубликованной сборке — иначе игроки его ещё не получили."""
+        manifest = self.state.v2.build.manifest or {}
+        published = modsync_v2.normalize_keep_entries(manifest.get("keep_local") or [])
+        return {p.casefold() for p in published} == {p.casefold() for p in self.keep_local}
+
+    def _save_keep_local(self, entries: list[str]) -> dict:
+        entries = modsync_v2.normalize_keep_entries(entries)
+        if [e.casefold() for e in entries] != [e.casefold() for e in self.keep_local]:
+            self.save_config(keep_local_patterns=entries)
+            self.log(f"[V2] Не перезаписывать у игроков: {', '.join(entries) or '—'}")
+            self.state.v2.build.mark_dirty()
+            self.bus.emit("build", self.build_status())
+            if bool(self.cfg.get("auto_publish", False)):
+                # файлы те же — автопубликация по изменениям его не заметит
+                self.auto_pub_timer.stop()
+                self.trigger_publish()
+        self.push_settings()
+        return {"ok": True, "keep_local": self.keep_local,
+                "published": self.keep_local_published()}
+
+    def set_keep_local(self, rel: str, on: bool) -> dict:
+        rel = str(rel or "").replace("\\", "/").strip("/ ")
+        if not rel:
+            return {"ok": False, "error": "empty"}
+        key = rel.casefold()
+        entries = self.keep_local
+        if on:
+            # отмеченная папка покрывает вложенные записи
+            entries = [e for e in entries if not e.casefold().startswith(key + "/")]
+            if not any(e.casefold() == key for e in entries):
+                entries.append(rel)
+        else:
+            entries = [e for e in entries if e.casefold() != key]
+        return self._save_keep_local(entries)
+
+    def add_keep_mask(self, mask: str) -> dict:
+        mask = str(mask or "").strip()
+        if not mask:
+            return {"ok": False, "error": self.tr("err_keep_mask_empty")}
+        return self._save_keep_local(self.keep_local + [mask])
+
+    def keep_tree(self, rel: str = "") -> dict:
+        """Содержимое папки отслеживаемых модов для дерева «Не перезаписывать у игроков»."""
+        root = self.mods_root
+        norm = modsync_v2.normalize_keep_entries([rel])
+        rel = norm[0] if norm else ""
+        base = root / rel if rel else root
+        try:
+            base.resolve().relative_to(root.resolve())
+        except (ValueError, OSError):
+            return {"rel": rel, "items": []}
+        tracked = set(self.state.tracked_mods)
+        exclude = self.exclude_patterns
+        keep = self.keep_local
+        keep_keys = {k.casefold() for k in keep}
+        items = []
+        try:
+            children = sorted(base.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold()))
+        except OSError:
+            children = []
+        for p in children:
+            name = p.name
+            nl = name.lower()
+            if nl == "disabled_mods" or nl.startswith(".") or nl in modsync_v2.JUNK_NAMES:
+                continue
+            is_dir = p.is_dir()
+            if not rel and (not is_dir or name not in tracked):
+                continue  # в сборку идут только отслеживаемые моды
+            child = f"{rel}/{name}" if rel else name
+            key = child.casefold()
+            try:
+                size = 0 if is_dir else p.stat().st_size
+            except OSError:
+                size = 0
+            items.append({
+                "name": name, "rel": child, "is_dir": is_dir, "size": size,
+                "marked": key in keep_keys,
+                "inherited": any(key.startswith(k + "/") for k in keep_keys),
+                "by_mask": key not in keep_keys and modsync_v2.keep_match(child, [k for k in keep if "*" in k or "?" in k]),
+                "excluded": modsync_v2.path_excluded(child, exclude, is_dir=is_dir),
+            })
+        return {"rel": rel, "items": items}
+
     def _rel(self, path) -> str:
         try:
             return Path(path).relative_to(self.mods_root).as_posix()
@@ -808,7 +902,9 @@ class ServerController:
                     log_cb=self.log,
                     progress_cb=progress,
                     exclude_patterns=self.exclude_patterns,
+                    keep_local=self.keep_local,
                 )
+                self.push_settings()  # отметка «список опубликован»
                 if self.state.v2.engine is not None:
                     snap_root = self.state.v2.build.get_snapshot_save_root()
                     if snap_root is not None:

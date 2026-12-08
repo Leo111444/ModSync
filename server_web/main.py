@@ -177,6 +177,9 @@ def main() -> None:
         tray.start()
         _apply_dark_titlebar(WINDOW_TITLE)
 
+    import modsync_v2
+    if modsync_v2.reset_webview_cache(B.APPDATA_DIR / "webview", B.APP_VERSION):
+        print(f"[APP] WebView cache cleared for v{B.APP_VERSION}", flush=True)
     webview.start(bootstrap, window, debug=bool(os.environ.get("MODSYNC_DEBUG")),
                   gui="edgechromium", private_mode=False,
                   storage_path=str(B.APPDATA_DIR / "webview"),

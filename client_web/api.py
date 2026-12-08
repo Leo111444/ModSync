@@ -265,6 +265,37 @@ class Api:
         self._sync.fix_extras()
         return True
 
+    # ------------------------------------------------------------------
+    # «Мои изменения»: свои моды и свои файлы
+    # ------------------------------------------------------------------
+
+    def local_tree(self, rel: str = "") -> dict:
+        return self._sync.local_tree(str(rel or ""))
+
+    def local_keep_state(self) -> dict:
+        return self._sync.local_keep_state()
+
+    def set_local_keep(self, rel: str, on: bool) -> dict:
+        return self._sync.set_local_keep(str(rel or ""), bool(on))
+
+    def restore_server_version(self, rel: str) -> dict:
+        return self._sync.restore_server_version(str(rel or ""))
+
+    def open_local_path(self, rel: str) -> bool:
+        mods_dir = self._sync.cfg.get("mods_dir", "").strip()
+        if not mods_dir:
+            return False
+        root = Path(mods_dir)
+        path = root / str(rel or "")
+        try:
+            path.resolve().relative_to(root.resolve())
+        except ValueError:
+            return False
+        if not path.exists():
+            return False
+        open_in_explorer(path if path.is_dir() else path.parent)
+        return True
+
     def refresh_servers(self) -> bool:
         run_async(self._sync.fetch_server_list, name="server-list", bus=self._bus)
         return True

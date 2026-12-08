@@ -106,6 +106,15 @@ class Api:
     def set_exclude_patterns(self, text: str) -> list:
         return self._ctl.set_exclude_patterns(text)
 
+    def keep_tree(self, rel: str = "") -> dict:
+        return self._ctl.keep_tree(str(rel or ""))
+
+    def set_keep_local(self, rel: str, on: bool) -> dict:
+        return self._ctl.set_keep_local(str(rel or ""), bool(on))
+
+    def add_keep_mask(self, mask: str) -> dict:
+        return self._ctl.add_keep_mask(str(mask or ""))
+
     def set_restart_watch(self, on: bool, delay=None) -> bool:
         self._ctl.set_restart_watch(bool(on), delay)
         return True

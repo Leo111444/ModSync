@@ -13,6 +13,10 @@
   <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .6 3.2 2.3 3.5 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.4 6.5a8 8 0 1 0 11.2 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
@@ -142,6 +146,42 @@
 
     <!-- ── Моды ──────────────────────────────────────────────── -->
     <section id="page-mods" class="page hidden">
+      <div class="segmented" id="mods-seg">
+        <button class="seg active" data-mseg="tracked"><span data-i18n="seg_tracked"></span></button>
+        <button class="seg" data-mseg="keep"><span data-i18n="seg_keep"></span><em id="mseg-keep-count"></em></button>
+      </div>
+
+      <div id="mseg-keep" class="seg-panel mseg-panel hidden">
+        <div class="card">
+          <h2 class="card-title" data-i18n="keep_title"></h2>
+          <p class="card-lead" data-i18n="keep_lead"></p>
+          <p class="hint" data-i18n="keep_note_old"></p>
+          <div id="keep-publish-state" class="note"></div>
+        </div>
+        <div class="card">
+          <div class="table-tools">
+            <span class="toolbar-title" data-i18n="keep_marked"></span>
+            <div class="spacer"></div>
+            <input id="keep-mask" class="input input-sm keep-mask-input" type="text" spellcheck="false" data-i18n-ph="ph_keep_mask">
+            <button id="btn-keep-mask" class="btn btn-sm" data-i18n="btn_add_mask"></button>
+          </div>
+          <div id="keep-entries" class="keep-list"></div>
+          <p id="keep-empty" class="empty empty-sm" data-i18n="keep_empty"></p>
+        </div>
+        <div class="card card-grow">
+          <div class="table-tools">
+            <span class="toolbar-title" data-i18n="keep_tree"></span>
+            <div class="spacer"></div>
+            <input id="keep-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_mods">
+          </div>
+          <div class="table-wrap">
+            <div id="keep-tree" class="tree"></div>
+            <p id="keep-tree-empty" class="empty hidden" data-i18n="lbl_no_tracked"></p>
+          </div>
+        </div>
+      </div>
+
+      <div id="mseg-tracked" class="seg-panel mseg-panel">
       <div class="card toolbar">
         <div>
           <div class="toolbar-title" data-i18n="grp_tracked_mods"></div>
@@ -169,6 +209,7 @@
           </table>
           <p id="mods-empty" class="empty hidden" data-i18n="lbl_no_mods"></p>
         </div>
+      </div>
       </div>
     </section>
 

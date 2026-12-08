@@ -180,6 +180,10 @@ def main() -> None:
         api._attach(window, tray)
         _apply_dark_titlebar(WINDOW_TITLE)
 
+    import modsync_v2
+    if modsync_v2.reset_webview_cache(Path(os.environ.get("APPDATA", ".")) / "ModSyncClient" / "webview",
+                                      APP_VERSION):
+        print(f"[APP] WebView cache cleared for v{APP_VERSION}", flush=True)
     webview.start(bootstrap, window, debug=bool(os.environ.get("MODSYNC_DEBUG")),
                   gui="edgechromium", private_mode=False,
                   storage_path=str(Path(os.environ.get("APPDATA", "."))

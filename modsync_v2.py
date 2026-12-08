@@ -35,8 +35,12 @@ SNAPSHOT_COPY_MAX = 8 * 1024 * 1024
 # Что игра и моды пишут во время работы — не публикуем и не трогаем у клиентов.
 # Маски по пути относительно Mods, сравнение без учёта регистра; '*' захватывает '/'.
 DEFAULT_EXCLUDE_PATTERNS = ["*/Saves/*", "*.log"]
-ANNOUNCE_INTERVAL = 1800       # сек, отдаём клиентам
-PEER_TTL = 300                 # 5 минут — быстро чистим протухших
+# Пир живёт в трекере PEER_TTL с последнего анонса, поэтому TTL обязан быть больше
+# интервала с запасом: при интервале 30 мин и TTL 5 мин трекер забывал всех (и сервер-сид)
+# через 5 минут, порванные соединения было не восстановить — скорость падала до нуля.
+ANNOUNCE_INTERVAL = 120        # сек, отдаём клиентам (их libtorrent слушается)
+ANNOUNCE_MIN_INTERVAL = 30
+PEER_TTL = ANNOUNCE_INTERVAL * 3
 JUNK_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
 
 
@@ -54,6 +58,83 @@ def normalize_exclude_patterns(patterns) -> list[str]:
         if p and p not in out:
             out.append(p)
     return out
+
+
+def reset_webview_cache(storage_path, version: str) -> bool:
+    """
+    Профиль WebView2 хранится на диске, а встроенный сервер pywebview отдаёт index.html,
+    app.js и style.css без запрета кэша. После обновления окно показывало старый интерфейс
+    из кэша, и менялся только номер версии (он приходит из Python). При смене версии
+    чистим кэш страниц до открытия окна; настройки и localStorage профиля не трогаем.
+    Возвращает True, если кэш чистился.
+    """
+    import shutil
+    storage = Path(storage_path)
+    marker = storage / "ui_version.txt"
+    try:
+        if marker.read_text(encoding="utf-8").strip() == version:
+            return False
+    except OSError:
+        pass
+    default = storage / "EBWebView" / "Default"
+    for sub in ("Cache", "Code Cache", "Service Worker", "GPUCache"):
+        shutil.rmtree(default / sub, ignore_errors=True)
+    try:
+        storage.mkdir(parents=True, exist_ok=True)
+        marker.write_text(version, encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+def normalize_keep_entries(entries) -> list[str]:
+    """
+    Список «не перезаписывать»: пути относительно Mods ('Mod', 'Mod/Config', 'Mod/a.xml')
+    или маски с * и ?. Прямые слеши, без пустых и повторов, без слешей по краям.
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+    for e in entries or []:
+        e = str(e).strip().replace("\\", "/").strip("/")
+        if not e or e.startswith("..") or "/../" in f"/{e}/":
+            continue
+        key = e.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(e)
+    return out
+
+
+def keep_match(rel_posix: str, entries) -> bool:
+    """
+    Путь попадает под «не перезаписывать»: совпал с записью, лежит внутри
+    отмеченной папки или подошёл под маску.
+    """
+    if not entries:
+        return False
+    import fnmatch
+    rel = rel_posix.replace("\\", "/").strip("/").casefold()
+    for e in entries:
+        e = str(e).casefold()
+        if "*" in e or "?" in e:
+            if fnmatch.fnmatchcase(rel, e):
+                return True
+        elif rel == e or rel.startswith(e + "/"):
+            return True
+    return False
+
+
+def keep_protects_top(top: str, entries) -> bool:
+    """Папка мода верхнего уровня целиком или частично отмечена — переносить её нельзя."""
+    if not entries:
+        return False
+    import fnmatch
+    t = top.casefold()
+    for e in entries:
+        head = str(e).casefold().split("/", 1)[0]
+        if head == t or (("*" in head or "?" in head) and fnmatch.fnmatchcase(t, head)):
+            return True
+    return False
 
 
 def path_excluded(rel_posix: str, patterns, is_dir: bool = False) -> bool:
@@ -320,14 +401,17 @@ class BuildManager:
                 tracker_url_local: str = "",
                 tracked_mods: "set[str] | None" = None,
                 log_cb=None, progress_cb=None,
-                exclude_patterns=None) -> dict:
+                exclude_patterns=None, keep_local=None) -> dict:
         """
         Синхронная публикация (звать из рабочего потока!).
         Возвращает {build_id, infohash_v2, ...} или бросает исключение.
         progress_cb(piece_idx, num_pieces) — прогресс хеширования.
         exclude_patterns — маски файлов, которые не публикуются (None — по умолчанию).
+        keep_local — пути и маски «не перезаписывать у игроков»: файл раздаётся,
+        но клиент 2.2+ качает его, только если у игрока такого файла нет.
         """
         exclude = normalize_exclude_patterns(exclude_patterns)
+        keep = normalize_keep_entries(keep_local)
         def log(msg: str):
             if log_cb:
                 log_cb(msg)
@@ -477,6 +561,8 @@ class BuildManager:
                 "dirs": sorted(all_dirs, key=str.casefold),
                 # клиент не трогает такие файлы: не считает лишними и не переносит
                 "exclude": exclude,
+                # клиент 2.2+: есть у игрока — не сверяет и не перекачивает; нет — скачивает
+                "keep_local": keep,
                 "mods": [
                     {"name": name, "files": flist}
                     for name, flist in sorted(mods_map.items(), key=lambda kv: kv[0].casefold())
@@ -867,7 +953,7 @@ class Tracker:
 
         resp: dict = {
             "interval": ANNOUNCE_INTERVAL,
-            "min interval": 60,
+            "min interval": ANNOUNCE_MIN_INTERVAL,
             "complete": complete,
             "incomplete": incomplete,
             "peers": compact,
@@ -1216,6 +1302,7 @@ class ClientEngine:
         self._num_files = 0
         self._file_tops: list[str] = []   # idx → имя мода (top dir), '' для падов
         self._file_sizes: list[int] = []
+        self._protected: set[int] = set()  # индексы файлов с приоритетом 0
 
     def _log(self, msg: str):
         if self.log_cb:
@@ -1225,11 +1312,16 @@ class ClientEngine:
 
     def update(self, torrent_bytes: bytes, mods_dir: Path,
                server_url: str, share: bool = True,
-               seed_mode: bool = False) -> None:
+               seed_mode: bool = False, keep=None) -> None:
         """
         Добавляет торрент.
         seed_mode=True: пропустить хэш-проверку (безопасно только когда файлы уже верифицированы).
         seed_mode=False (по умолчанию): libtorrent проверит все куски перед скачиванием.
+        keep — пути «не перезаписывать» (сервер + игрок). Такой файл, если он есть
+        на диске, получает приоритет 0: libtorrent его не качает, не пишет и не раздаёт.
+        Отсутствующий файл качается как обычно.
+        seed_mode с приоритетами libtorrent не совмещает (молча сбрасывает и может решить,
+        что кусков нет вовсе), поэтому при защищённых файлах идёт полная проверка.
         """
         mods_dir = Path(mods_dir)
         server_url = server_url.rstrip("/")
@@ -1264,12 +1356,27 @@ class ClientEngine:
             self._file_tops.append(top)
             self._file_sizes.append(fi.file_size(idx))
 
+        keep = normalize_keep_entries(keep)
+        protected: set[int] = set()
+        if keep:
+            for idx in range(self._num_files):
+                if not self._file_tops[idx]:
+                    continue  # pad
+                rest = fi.file_path(idx).replace("\\", "/").split("/", 1)[-1]
+                if keep_match(rest, keep) and (mods_dir / rest).is_file():
+                    protected.add(idx)
+        self._protected = protected
+
         params = lt.add_torrent_params()
         params.ti = ti
         params.save_path = str(mods_dir.parent)
         params.trackers = [f"{server_url}/announce"]
         params.flags &= ~lt.torrent_flags.paused
         params.flags &= ~lt.torrent_flags.auto_managed
+        if protected:
+            params.file_priorities = [0 if i in protected else 4 for i in range(self._num_files)]
+            self._log(f"[V2] Не перезаписывать: {len(protected)} файл(ов) оставлены как есть")
+            seed_mode = False
         if seed_mode:
             params.flags |= lt.torrent_flags.seed_mode
 
@@ -1284,22 +1391,25 @@ class ClientEngine:
                 pass
 
         if not seed_mode:
-            self._truncate_longer_files(ti, mods_dir.parent)
+            self._truncate_longer_files(ti, mods_dir.parent, skip=protected)
 
         with self._lock:
             self.handle = self.session.add_torrent(params)
         self._log("[V2] Торрент добавлен: сверка локальных файлов…")
 
-    def _truncate_longer_files(self, ti, save_path: Path) -> int:
+    def _truncate_longer_files(self, ti, save_path: Path, skip=()) -> int:
         """
         libtorrent не укорачивает существующий файл, если он длиннее файла в торренте:
         куски проверяются и докачиваются, а старый хвост остаётся. ModSync видит другой
         размер и предлагает обновление бесконечно — лечилось только удалением мода.
         Обрезаем до размера из торрента заранее, начало файла libtorrent затем проверит.
+        skip — индексы файлов «не перезаписывать»: их правки игрока не трогаем.
         """
         fi = ti.files()
         fixed = 0
         for idx in range(fi.num_files()):
+            if idx in skip:
+                continue
             try:
                 if fi.file_flags(idx) & lt.file_storage.flag_pad_file:
                     continue
@@ -1371,8 +1481,8 @@ class ClientEngine:
         out: dict[str, list[int]] = {}
         for idx, done in enumerate(fp):
             top = self._file_tops[idx] if idx < len(self._file_tops) else ""
-            if not top:
-                continue
+            if not top or idx in self._protected:
+                continue  # pad или «не перезаписывать» — не качается
             acc = out.setdefault(top, [0, 0])
             acc[0] += int(done)
             acc[1] += self._file_sizes[idx]
@@ -1713,22 +1823,33 @@ def manifest_paths(manifest: dict) -> dict[str, dict]:
     return out
 
 
+def effective_keep(manifest: dict | None, local_keep=None) -> list[str]:
+    """Что не перезаписывать: список сервера из манифеста плюс личный список игрока."""
+    return normalize_keep_entries(list((manifest or {}).get("keep_local") or []) + list(local_keep or []))
+
+
 def quick_local_diff(manifest: dict, mods_dir: Path, hash_cache: "HashCache | None" = None,
-                     progress_cb=None) -> dict:
+                     progress_cb=None, local_keep=None) -> dict:
     """
     Дифф локальной папки с манифестом:
       missing  — в манифесте есть, на диске нет
       changed  — размер отличается или (с hash_cache) содержимое не совпало с root
       maybe    — размер совпал; с hash_cache — совпал и хеш
-      orphans  — на диске есть, в манифесте нет (кроме disabled_mods и масок exclude)
+      orphans  — на диске есть, в манифесте нет (кроме disabled_mods, масок exclude
+                 и путей «не перезаписывать»)
+      kept     — файл под «не перезаписывать» отличается от серверного и оставлен как есть
     Без hash_cache файл того же размера с другим содержимым считался бы актуальным
     и никогда не обновлялся. progress_cb(done, total) — ход хеширования.
+    local_keep — личный список игрока; к нему добавляется keep_local из манифеста.
+    Отсутствующий файл под «не перезаписывать» всё равно попадает в missing.
     """
     mods_dir = Path(mods_dir)
     want = manifest_paths(manifest)
     exclude = normalize_exclude_patterns(manifest.get("exclude", []))
+    keep = effective_keep(manifest, local_keep)
 
     have: dict[str, int] = {}
+    have_rel: dict[str, str] = {}
     if mods_dir.is_dir():
         for dirpath, dirnames, filenames in os.walk(mods_dir):
             dirnames[:] = [d for d in dirnames if d.lower() != "disabled_mods"]
@@ -1739,16 +1860,17 @@ def quick_local_diff(manifest: dict, mods_dir: Path, hash_cache: "HashCache | No
                     continue
                 try:
                     have[rel.casefold()] = p.stat().st_size
+                    have_rel[rel.casefold()] = rel
                 except OSError:
                     continue
 
-    missing, changed, maybe, orphans = [], [], [], []
+    missing, changed, maybe, orphans, kept = [], [], [], [], []
     same_size = []
     for key, entry in want.items():
         if key not in have:
             missing.append(entry["path"])
         elif have[key] != entry["size"]:
-            changed.append(entry["path"])
+            (kept if keep_match(entry["path"], keep) else changed).append(entry["path"])
         else:
             same_size.append(entry)
 
@@ -1760,19 +1882,20 @@ def quick_local_diff(manifest: dict, mods_dir: Path, hash_cache: "HashCache | No
             try:
                 root = hash_cache.root(mods_dir / entry["path"])
             except OSError:
-                changed.append(entry["path"])
-                continue
-            if entry.get("root") and root != entry["root"]:
-                changed.append(entry["path"])
+                root = None
+            if root is None or (entry.get("root") and root != entry["root"]):
+                (kept if keep_match(entry["path"], keep) else changed).append(entry["path"])
             else:
                 maybe.append(entry["path"])
             if progress_cb and (i == total or i % 50 == 0):
                 progress_cb(i, total)
         hash_cache.save()
     want_keys = set(want.keys())
-    for key in have:
-        if key not in want_keys:
-            orphans.append(key)
+    for key, rel in have_rel.items():
+        if key not in want_keys and not keep_match(rel, keep):
+            # исходное написание: по первой папке sync.py сверяет с именами модов сервера,
+            # и путь в нижнем регистре делал серверный мод «лишним»
+            orphans.append(rel)
 
     def _by_mod(paths):
         agg: dict[str, int] = {}
@@ -1783,17 +1906,20 @@ def quick_local_diff(manifest: dict, mods_dir: Path, hash_cache: "HashCache | No
     return {
         "missing": missing, "changed": changed,
         "maybe_ok": maybe, "orphans": orphans,
+        "kept": kept,
         "by_mod_missing": _by_mod(missing),
         "by_mod_changed": _by_mod(changed),
+        "by_mod_kept": _by_mod(kept),
         "need_update": bool(missing or changed),
     }
 
 
-def finalize_build(manifest: dict, mods_dir: Path, log_cb=None) -> None:
+def finalize_build(manifest: dict, mods_dir: Path, log_cb=None, local_keep=None) -> None:
     """
     После завершения загрузки:
       1) досоздать пустые папки из manifest['dirs']
       2) осиротевшие файлы (нет в манифесте) → Mods/disabled_mods/orphans__TS/…
+         Пути «не перезаписывать» (сервер + личный список игрока) остаются на месте.
     """
     def log(m):
         if log_cb:
@@ -1808,6 +1934,7 @@ def finalize_build(manifest: dict, mods_dir: Path, log_cb=None) -> None:
 
     want_keys = set(manifest_paths(manifest).keys())
     exclude = normalize_exclude_patterns(manifest.get("exclude", []))
+    keep = effective_keep(manifest, local_keep)
     orphan_files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(mods_dir):
         dirnames[:] = [x for x in dirnames if x.lower() != "disabled_mods"]
@@ -1816,6 +1943,8 @@ def finalize_build(manifest: dict, mods_dir: Path, log_cb=None) -> None:
             rel = p.relative_to(mods_dir).as_posix()
             if path_excluded(rel, exclude):
                 continue  # данные, которые игра пишет сама (сохранения мода и т.п.) — не наши
+            if keep_match(rel, keep):
+                continue  # игрок или сервер отметил «не перезаписывать»
             if rel.casefold() not in want_keys:
                 orphan_files.append(p)
 

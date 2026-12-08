@@ -79,26 +79,32 @@ def move_to_disabled(mods_root: Path, src: Path, reason: str, log_cb) -> None:
         raise RuntimeError(f"Failed to move '{src}' to disabled_mods: {e}")
 
 
-def strict_cleanup_to_disabled(mods_root: Path, server_mod_ids: set[str], log_cb) -> None:
+def strict_cleanup_to_disabled(mods_root: Path, server_mod_ids: set[str], log_cb,
+                               protected=None) -> None:
     """
     Лишние папки и моды не удаляются, а переносятся в disabled_mods:
       a) папка без ModInfo.xml (кроме disabled_mods)
       b) мод с ModInfo.xml, которого нет в server_mod_ids
+    protected(name) -> True: свой мод игрока, его не трогаем.
+    Имена сверяются без учёта регистра, как их видит Windows.
     """
     if not mods_root.exists():
         return
+    server = {str(x).casefold() for x in server_mod_ids}
 
     for entry in mods_root.iterdir():
         if not entry.is_dir():
             continue
         if entry.name.lower() == "disabled_mods":
             continue
+        if protected is not None and protected(entry.name):
+            continue
 
         if not (entry / "ModInfo.xml").exists():
             move_to_disabled(mods_root, entry, "nonmod", log_cb)
             continue
 
-        if entry.name not in server_mod_ids:
+        if entry.name.casefold() not in server:
             move_to_disabled(mods_root, entry, "extra", log_cb)
 
 

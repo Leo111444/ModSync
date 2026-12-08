@@ -102,7 +102,9 @@ def build_launch(game_exe: str | Path, opts: LaunchOptions, log_file: Path | Non
     if not exe.exists():
         raise FileNotFoundError(str(exe))
 
-    args: list[str] = []
+    # -modsync: мод проверки модов сервера (Bar7ModCheck) пропускает проверку — ModSync уже синхронизировал моды.
+    # Игра незнакомые аргументы игнорирует.
+    args: list[str] = ["-modsync"]
     if not opts.eac:
         args.append("-noeac")
     if opts.skip_news:

@@ -31,12 +31,14 @@ const S = {
   logFilter: '',
   page: 'home',
   gh: { state: 'checking' },
+  localKeep: { entries: [], server_keep: [], manifest_known: false },
+  tree: { open: new Set(), items: new Map(), filter: '', error: '' },
   ready: false,
 };
 
 const MAX_LOG_LINES = 2000;
 const PLAY_RUNNING = ['checking', 'updating', 'starting_steam', 'launching', 'waiting_menu', 'connecting'];
-const STATUS_ORDER = { rs_missing: 0, rs_outdated: 1, rs_extra: 2, rs_ok: 3 };
+const STATUS_ORDER = { rs_missing: 0, rs_outdated: 1, rs_extra: 2, rs_kept: 3, rs_local: 4, rs_ok: 5 };
 
 const LOG_COLORS = {
   APP: '#8b949e', AUTH: '#cba6f7', UPnP: '#89b4fa', V2: '#a6e3a1', MS: '#89dceb',
@@ -198,6 +200,12 @@ const EVENTS = {
     renderGh();
   },
 
+  local_keep: (p) => {
+    S.localKeep = p || S.localKeep;
+    renderLocalEntries();
+    if (S.page === 'local') reloadTree();
+  },
+
   play_state: (p) => {
     S.play = p || { step: 'idle' };
     if (S.play.step === 'eac_mismatch') {
@@ -225,6 +233,7 @@ function showPage(name) {
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
   $$('.page').forEach((p) => p.classList.toggle('hidden', p.id !== `page-${name}`));
   if (name === 'log') scrollLogToBottom();
+  if (name === 'local') reloadTree();
 }
 
 // ── Главная ─────────────────────────────────────────────────────
@@ -236,6 +245,8 @@ function renderAll() {
   renderPlay();
   renderSettings();
   renderRows();
+  renderLocalEntries();
+  renderTree();
   renderLog();
 }
 
@@ -289,7 +300,7 @@ function renderServer() {
 function modsStats() {
   const stats = { total: S.rows.length, ok: 0, update: 0, extra: 0 };
   S.rows.forEach((r) => {
-    if (r.status === 'rs_ok') stats.ok += 1;
+    if (r.status === 'rs_ok' || r.status === 'rs_kept') stats.ok += 1;
     if (r.action === 'ra_update') stats.update += 1;
     if (r.action === 'ra_move') stats.extra += 1;
   });
@@ -493,7 +504,8 @@ function renderRows() {
 
     const action = document.createElement('td');
     action.className = 'action';
-    action.textContent = r.action === 'ra_none' ? '' : t(r.action);
+    if (r.action !== 'ra_none') action.textContent = t(r.action);
+    else if (r.kept) action.textContent = t('ra_kept', { n: r.kept });
 
     const progress = document.createElement('td');
     progress.className = 'progress-cell';
@@ -544,11 +556,12 @@ function updateModProgress() {
 }
 
 function renderSummary() {
-  const counts = { rs_missing: 0, rs_outdated: 0, rs_extra: 0, rs_ok: 0 };
+  const counts = { rs_missing: 0, rs_outdated: 0, rs_extra: 0, rs_kept: 0, rs_local: 0, rs_ok: 0 };
   S.rows.forEach((r) => { counts[r.status] = (counts[r.status] || 0) + 1; });
   const labels = {
     rs_ok: 'lbl_summary_ok', rs_outdated: 'lbl_summary_outdated',
     rs_missing: 'lbl_summary_missing', rs_extra: 'lbl_summary_extra',
+    rs_kept: 'lbl_summary_kept', rs_local: 'lbl_summary_local',
   };
   const box = $('#summary');
   box.textContent = '';
@@ -577,6 +590,216 @@ function renderSortArrows() {
       th.appendChild(a);
     }
   });
+}
+
+// ── Мои изменения ───────────────────────────────────────────────
+
+function svgIcon(id, cls) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  if (cls) svg.setAttribute('class', cls);
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+function mk(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+function humanBytes(n) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let x = Math.max(n || 0, 0);
+  let i = 0;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i += 1; }
+  return i === 0 ? `${x} ${units[i]}` : `${x.toFixed(1)} ${units[i]}`;
+}
+
+/** Что значит отметка для этой записи — одна строка под путём. */
+function entryStatus(e) {
+  if (e.on_server === null || e.on_server === undefined) return [t('entry_unknown'), 'dim'];
+  if (!e.on_server) return [e.exists ? t('entry_own') : t('entry_gone'), e.exists ? 'own' : 'dim'];
+  if (!e.exists) return [t('entry_missing'), 'dim'];
+  if (e.differs > 0) return [`${t('entry_server')} · ${t('entry_differs', { n: e.differs })}`, 'warn'];
+  return [`${t('entry_server')} · ${t('entry_same')}`, 'frozen'];
+}
+
+function renderLocalEntries() {
+  const lk = S.localKeep || {};
+  const entries = lk.entries || [];
+  const box = $('#local-entries');
+  box.textContent = '';
+  entries.forEach((e) => {
+    const row = mk('div', 'keep-row');
+    row.appendChild(svgIcon(e.on_server ? 'i-lock' : 'i-folder', 'keep-icon' + (e.on_server ? ' server' : ' own')));
+    const main = mk('div', 'keep-main');
+    main.appendChild(mk('div', 'keep-path', e.rel));
+    const [text, cls] = entryStatus(e);
+    main.appendChild(mk('div', `keep-status ${cls}`, text));
+    row.appendChild(main);
+
+    const actions = mk('div', 'keep-actions');
+    if (e.exists) {
+      const open = mk('button', 'btn btn-sm btn-ghost', t('btn_open'));
+      open.addEventListener('click', () => call('open_local_path', e.rel));
+      actions.appendChild(open);
+    }
+    if (e.on_server) {
+      const restore = mk('button', 'btn btn-sm btn-warn', t('btn_restore'));
+      restore.addEventListener('click', () => restoreServerVersion(e.rel));
+      actions.appendChild(restore);
+    } else {
+      const unmark = mk('button', 'btn btn-sm', t('btn_unmark'));
+      unmark.addEventListener('click', () => setKeep(e.rel, false, false));
+      actions.appendChild(unmark);
+    }
+    row.appendChild(actions);
+    box.appendChild(row);
+  });
+  $('#local-empty').classList.toggle('hidden', entries.length > 0);
+  $('#local-count').textContent = entries.length ? String(entries.length) : '';
+
+  const sk = lk.server_keep || [];
+  const note = $('#local-server-keep');
+  note.classList.toggle('hidden', !sk.length);
+  note.textContent = sk.length ? t('local_server_keep', { list: sk.join(', ') }) : '';
+
+  const differs = entries.filter((e) => e.on_server && e.differs > 0).length;
+  const badge = $('#nav-local-badge');
+  badge.textContent = differs ? String(differs) : '';
+  badge.classList.toggle('hidden', !differs);
+}
+
+async function loadTreeDir(rel) {
+  const r = await call('local_tree', rel);
+  if (!r) return;
+  if (!rel) S.tree.error = r.error || '';
+  S.tree.items.set(rel, r.items || []);
+}
+
+/** Перечитать корень и раскрытые папки: после отметки меняются флаги у потомков. */
+async function reloadTree() {
+  const open = Array.from(S.tree.open);
+  S.tree.items = new Map();
+  await loadTreeDir('');
+  for (const rel of open) {
+    await loadTreeDir(rel);
+    if (!S.tree.items.get(rel)) S.tree.open.delete(rel);
+  }
+  renderTree();
+}
+
+async function toggleTreeDir(rel) {
+  if (S.tree.open.has(rel)) {
+    S.tree.open.delete(rel);
+  } else {
+    S.tree.open.add(rel);
+    if (!S.tree.items.has(rel)) await loadTreeDir(rel);
+  }
+  renderTree();
+}
+
+function treeRow(item, depth) {
+  const row = mk('div', 'tree-row' + (item.marked || item.inherited ? ' marked' : ''));
+  row.style.paddingLeft = `${8 + depth * 18}px`;
+
+  const chev = mk('button', 'tree-chev' + (item.is_dir ? '' : ' leaf'));
+  if (item.is_dir) {
+    chev.appendChild(svgIcon('i-chevron'));
+    chev.classList.toggle('open', S.tree.open.has(item.rel));
+    chev.addEventListener('click', () => toggleTreeDir(item.rel));
+  }
+  row.appendChild(chev);
+
+  const cb = mk('input', 'tree-check');
+  cb.type = 'checkbox';
+  cb.checked = item.marked || item.inherited;
+  cb.disabled = item.inherited;
+  cb.title = item.inherited ? t('tip_inherited') : '';
+  cb.addEventListener('change', () => {
+    const on = cb.checked;
+    cb.checked = !on; // вернём после ответа Python
+    setKeep(item.rel, on, item.on_server === true);
+  });
+  row.appendChild(cb);
+
+  row.appendChild(svgIcon(item.is_dir ? 'i-folder' : 'i-file', 'tree-icon'));
+  const name = mk('span', 'tree-name', item.name);
+  if (item.is_dir) {
+    name.classList.add('dir');
+    name.addEventListener('click', () => toggleTreeDir(item.rel));
+  }
+  row.appendChild(name);
+
+  const tags = mk('span', 'tree-tags');
+  if (depth === 0 && item.on_server === true) tags.appendChild(mk('span', 'tag server', t('badge_server')));
+  if (depth === 0 && item.on_server === false) {
+    // без отметки такой мод уедет в disabled_mods; с отметкой — свой мод игрока
+    tags.appendChild(item.marked
+      ? mk('span', 'tag own', t('badge_own'))
+      : mk('span', 'tag extra', t('badge_not_server')));
+  }
+  if (item.server_keep) tags.appendChild(mk('span', 'tag skeep', t('badge_server_keep')));
+  if ((item.marked || item.inherited) && item.on_server) tags.appendChild(mk('span', 'tag frozen', t('badge_frozen')));
+  if (item.differs > 0) {
+    const d = mk('span', 'tag differs', `≠ ${item.differs}`);
+    d.title = t('tip_differs', { n: item.differs });
+    tags.appendChild(d);
+  }
+  row.appendChild(tags);
+  row.appendChild(mk('span', 'tree-size', item.is_dir ? '' : humanBytes(item.size)));
+  return row;
+}
+
+function renderTree() {
+  const box = $('#local-tree');
+  if (!box) return;
+  box.textContent = '';
+  const frag = document.createDocumentFragment();
+  const filter = S.tree.filter;
+  const walk = (rel, depth) => {
+    let items = S.tree.items.get(rel) || [];
+    if (depth === 0 && filter) items = items.filter((i) => i.name.toLowerCase().includes(filter));
+    items.forEach((item) => {
+      frag.appendChild(treeRow(item, depth));
+      if (item.is_dir && S.tree.open.has(item.rel)) walk(item.rel, depth + 1);
+    });
+  };
+  walk('', 0);
+  box.appendChild(frag);
+  const empty = $('#local-tree-empty');
+  const none = !(S.tree.items.get('') || []).length;
+  empty.classList.toggle('hidden', !none);
+  empty.textContent = S.tree.error === 'no_mods_dir' ? t('local_no_mods_dir') : t('lbl_no_mods');
+}
+
+async function setKeep(rel, on, onServer) {
+  if (on && onServer) {
+    const ok = await showModal(t('dlg_keep_server_title'), t('dlg_keep_server_text', { path: rel }), [
+      { label: t('btn_cancel'), value: false },
+      { label: t('btn_keep_anyway'), value: true, primary: true },
+    ]);
+    if (!ok) return;
+  }
+  const state = await call('set_local_keep', rel, on);
+  if (state) S.localKeep = state;
+  renderLocalEntries();
+  await reloadTree();
+}
+
+async function restoreServerVersion(rel) {
+  const ok = await showModal(t('dlg_restore_title'), t('dlg_restore_text', { path: rel }), [
+    { label: t('btn_cancel'), value: false },
+    { label: t('btn_restore'), value: true, primary: true },
+  ]);
+  if (!ok) return;
+  const state = await call('restore_server_version', rel);
+  if (state) S.localKeep = state;
+  renderLocalEntries();
+  await reloadTree();
 }
 
 // ── Лог ─────────────────────────────────────────────────────────
@@ -1139,6 +1362,11 @@ function bindEvents() {
     });
   });
 
+  $('#local-filter').addEventListener('input', (e) => {
+    S.tree.filter = e.target.value.trim().toLowerCase();
+    renderTree();
+  });
+
   $('#mods-body').addEventListener('dblclick', (e) => {
     const tr = e.target.closest('tr');
     if (tr && tr.dataset.mod) call('open_mod_folder', tr.dataset.mod);
@@ -1321,6 +1549,7 @@ async function boot() {
   S.servers = st.servers || [];
   S.serversLoaded = S.servers.length > 0;
   S.rows = st.rows || [];
+  S.localKeep = st.local_keep || S.localKeep;
   S.actions = st.actions || {};
   S.gameRunning = !!st.game_running;
   S.play = { step: st.play_step || 'idle' };

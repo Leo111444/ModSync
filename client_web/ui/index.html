@@ -13,6 +13,10 @@
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
   <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -39,6 +43,7 @@
     <nav class="nav">
       <button class="nav-item active" data-page="home"><svg><use href="#i-home"/></svg><span data-i18n="nav_home"></span></button>
       <button class="nav-item" data-page="mods"><svg><use href="#i-mods"/></svg><span data-i18n="nav_mods"></span><em id="nav-mods-badge" class="nav-badge hidden"></em></button>
+      <button class="nav-item" data-page="local"><svg><use href="#i-lock"/></svg><span data-i18n="nav_local"></span><em id="nav-local-badge" class="nav-badge hidden"></em></button>
       <button class="nav-item" data-page="settings"><svg><use href="#i-settings"/></svg><span data-i18n="nav_settings"></span></button>
       <button class="nav-item" data-page="log"><svg><use href="#i-log"/></svg><span data-i18n="nav_log"></span></button>
     </nav>
@@ -166,6 +171,33 @@
             <tbody id="mods-body"></tbody>
           </table>
           <p id="mods-empty" class="empty"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Мои изменения: свои моды и файлы, которые ModSync не перезаписывает -->
+    <section id="page-local" class="page hidden">
+      <div class="card">
+        <h2 class="card-title" data-i18n="local_title"></h2>
+        <p class="lead" data-i18n="local_lead"></p>
+        <p id="local-server-keep" class="hint local-server-keep hidden"></p>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title"><span data-i18n="local_marked"></span> <em id="local-count" class="count"></em></h2>
+        <div id="local-entries" class="keep-list"></div>
+        <p id="local-empty" class="empty empty-sm" data-i18n="local_empty"></p>
+      </div>
+
+      <div class="card card-grow">
+        <div class="table-tools">
+          <span class="toolbar-title" data-i18n="local_tree"></span>
+          <div class="spacer"></div>
+          <input id="local-filter" class="input input-sm" type="text" data-i18n-ph="ph_filter_mods">
+        </div>
+        <div class="table-wrap">
+          <div id="local-tree" class="tree"></div>
+          <p id="local-tree-empty" class="empty hidden"></p>
         </div>
       </div>
     </section>

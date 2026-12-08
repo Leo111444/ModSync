@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 GITHUB_REPO = "Leo111444/ModSync"
 MASTER_SERVER_URL = "https://bar7dtd.ru"
 

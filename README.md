@@ -38,12 +38,14 @@ Servers announce themselves to the master server on [bar7dtd.ru](http://bar7dtd.
 - **First-run wizard** covering language and rules, the game path, server, Steam account and sync mode.
 - **Incremental sync**: only changed files are downloaded, checked against content hashes.
 - **P2P seeding** helps other players download faster, and it can be disabled.
+- **My changes**: mark your own mod so it is never moved to `disabled_mods`, or freeze files of a server mod so updates don't overwrite them. Missing files are still downloaded, and «Restore server version» undoes the mark.
 
 **Server**
 
 - **P2P distribution** with an embedded tracker and libtorrent seeding.
 - **Live file watching**: republishes only when mod content actually changes.
 - **Exclude masks**: files such as `*/Saves/*` or `*.log` never become part of a build.
+- **Keep players' files**: marked files and folders go only to players who don't have them yet. Configs tuned by a player stay as they are (launcher 2.2+).
 - **Auto-publish on server restart**: detects when `7DaysToDieServer.exe` restarts.
 - **Steam ID whitelist** or an external auth URL.
 - **UPnP / NAT-PMP** port forwarding.
@@ -168,12 +170,14 @@ ModSync состоит из двух приложений:
 - **Мастер первого запуска**: язык и правила, путь к игре, сервер, аккаунт Steam, режим синхронизации.
 - **Инкрементальная синхронизация**: скачиваются только изменённые файлы, проверка идёт по хэшу содержимого.
 - **P2P-раздача** помогает другим игрокам качать быстрее. Её можно отключить.
+- **Мои изменения**: отметьте свой мод, и он не будет переноситься в `disabled_mods`, или заморозьте файлы серверного мода, чтобы обновления их не перезаписывали. Недостающие файлы всё равно скачаются, а кнопка «Вернуть серверную версию» снимает отметку.
 
 **Сервер**
 
 - **P2P-раздача** со встроенным трекером через libtorrent.
 - **Слежение за файлами**: сборка переиздаётся, только если содержимое модов действительно изменилось.
 - **Маски исключений**: файлы вроде `*/Saves/*` или `*.log` не попадают в сборку.
+- **Не перезаписывать у игроков**: отмеченные файлы и папки получают только те, у кого их ещё нет. Настроенные игроком конфиги остаются как есть (лаунчер 2.2+).
 - **Авто-публикация при рестарте**: сервер замечает перезапуск `7DaysToDieServer.exe`.
 - **Whitelist Steam ID** или внешний URL авторизации.
 - **UPnP / NAT-PMP** для проброса порта.

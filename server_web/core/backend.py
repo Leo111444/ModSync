@@ -21,7 +21,7 @@ import urllib.error
 
 import modsync_v2
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 GITHUB_REPO = "Leo111444/ModSync"
 
 # ─── UPnP ────────────────────────────────────────────────────

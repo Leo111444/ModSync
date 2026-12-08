@@ -27,6 +27,8 @@ const S = {
   scanning: false,
   page: 'dash',
   seg: 'clients',
+  modsSeg: 'tracked',
+  keepTree: { open: new Set(), items: new Map(), filter: '' },
   ready: false,
 };
 
@@ -118,6 +120,7 @@ const EVENTS = {
     S.settings = s || {};
     renderSettings();
     renderDashboard();
+    renderKeepEntries();
   },
 
   status: (s) => {
@@ -156,6 +159,7 @@ const EVENTS = {
     S.pendingTracked = null;
     renderMods();
     renderDashboard();
+    if (S.page === 'mods' && S.modsSeg === 'keep') reloadKeepTree();
   },
 
   clients: (rows) => {
@@ -188,12 +192,20 @@ function showPage(name) {
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
   $$('.page').forEach((p) => p.classList.toggle('hidden', p.id !== `page-${name}`));
   if (name === 'log') scrollLogToBottom();
+  if (name === 'mods' && S.modsSeg === 'keep') reloadKeepTree();
 }
 
 function showSeg(name) {
   S.seg = name;
-  $$('.seg').forEach((b) => b.classList.toggle('active', b.dataset.seg === name));
-  $$('.seg-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `seg-${name}`));
+  $$('#page-players .seg').forEach((b) => b.classList.toggle('active', b.dataset.seg === name));
+  $$('#page-players .seg-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `seg-${name}`));
+}
+
+function showModsSeg(name) {
+  S.modsSeg = name;
+  $$('#mods-seg .seg').forEach((b) => b.classList.toggle('active', b.dataset.mseg === name));
+  $$('.mseg-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `mseg-${name}`));
+  if (name === 'keep') reloadKeepTree();
 }
 
 // ── Общие помощники ─────────────────────────────────────────────
@@ -257,6 +269,8 @@ function renderAll() {
   renderDashboard();
   renderSettings();
   renderMods();
+  renderKeepEntries();
+  renderKeepTree();
   renderClients();
   renderWhitelist();
   renderBlacklist();
@@ -515,6 +529,135 @@ function toggleMod(id, on) {
   renderMods();
 }
 
+// ── Отрисовка: не перезаписывать у игроков ──────────────────────
+
+function svgIcon(id, cls) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  if (cls) svg.setAttribute('class', cls);
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+function isMask(entry) {
+  return entry.includes('*') || entry.includes('?');
+}
+
+function renderKeepEntries() {
+  const entries = S.settings.keep_local || [];
+  const box = $('#keep-entries');
+  if (!box) return;
+  box.textContent = '';
+  entries.forEach((e) => {
+    const row = el('div', 'keep-row');
+    row.appendChild(svgIcon(isMask(e) ? 'i-file' : 'i-lock', 'keep-icon'));
+    const main = el('div', 'keep-main');
+    main.appendChild(el('div', 'keep-path', e));
+    row.appendChild(main);
+    if (isMask(e)) row.appendChild(el('span', 'tag mask', t('tag_mask')));
+    const rm = el('button', 'btn btn-sm', t('btn_remove'));
+    rm.addEventListener('click', async () => applyKeepResult(await callResult('set_keep_local', e, false)));
+    row.appendChild(rm);
+    box.appendChild(row);
+  });
+  $('#keep-empty').classList.toggle('hidden', entries.length > 0);
+  $('#mseg-keep-count').textContent = entries.length ? String(entries.length) : '';
+
+  const state = $('#keep-publish-state');
+  const live = S.settings.keep_local_published;
+  state.textContent = live ? t('keep_live') : t('keep_pending');
+  state.classList.toggle('warn', !live);
+}
+
+function applyKeepResult(r) {
+  if (!r || !r.ok) return;
+  S.settings.keep_local = r.keep_local;
+  S.settings.keep_local_published = r.published;
+  renderKeepEntries();
+  reloadKeepTree();
+}
+
+async function loadKeepDir(rel) {
+  const r = await call('keep_tree', rel);
+  if (r) S.keepTree.items.set(rel, r.items || []);
+}
+
+async function reloadKeepTree() {
+  const open = Array.from(S.keepTree.open);
+  S.keepTree.items = new Map();
+  await loadKeepDir('');
+  for (const rel of open) await loadKeepDir(rel);
+  renderKeepTree();
+}
+
+async function toggleKeepDir(rel) {
+  if (S.keepTree.open.has(rel)) {
+    S.keepTree.open.delete(rel);
+  } else {
+    S.keepTree.open.add(rel);
+    if (!S.keepTree.items.has(rel)) await loadKeepDir(rel);
+  }
+  renderKeepTree();
+}
+
+function keepTreeRow(item, depth) {
+  const on = item.marked || item.inherited || item.by_mask;
+  const row = el('div', 'tree-row' + (on ? ' marked' : '') + (item.excluded ? ' excluded' : ''));
+  row.style.paddingLeft = `${8 + depth * 18}px`;
+
+  const chev = el('button', 'tree-chev' + (item.is_dir ? '' : ' leaf'));
+  if (item.is_dir) {
+    chev.appendChild(svgIcon('i-chevron'));
+    chev.classList.toggle('open', S.keepTree.open.has(item.rel));
+    chev.addEventListener('click', () => toggleKeepDir(item.rel));
+  }
+  row.appendChild(chev);
+
+  const cb = el('input', 'tree-check');
+  cb.type = 'checkbox';
+  cb.checked = on;
+  cb.disabled = item.inherited || item.by_mask || item.excluded;
+  if (item.inherited) cb.title = t('tip_inherited');
+  cb.addEventListener('change', async () => {
+    const want = cb.checked;
+    cb.checked = !want;
+    applyKeepResult(await callResult('set_keep_local', item.rel, want));
+  });
+  row.appendChild(cb);
+
+  row.appendChild(svgIcon(item.is_dir ? 'i-folder' : 'i-file', 'tree-icon'));
+  const name = el('span', 'tree-name' + (item.is_dir ? ' dir' : ''), item.name);
+  if (item.is_dir) name.addEventListener('click', () => toggleKeepDir(item.rel));
+  row.appendChild(name);
+
+  const tags = el('span', 'tree-tags');
+  if (item.excluded) tags.appendChild(el('span', 'tag excluded', t('tag_excluded')));
+  if (item.by_mask) tags.appendChild(el('span', 'tag mask', t('tag_by_mask')));
+  row.appendChild(tags);
+  row.appendChild(el('span', 'tree-size', item.is_dir ? '' : humanBytes(item.size)));
+  return row;
+}
+
+function renderKeepTree() {
+  const box = $('#keep-tree');
+  if (!box) return;
+  box.textContent = '';
+  const frag = document.createDocumentFragment();
+  const filter = S.keepTree.filter;
+  const walk = (rel, depth) => {
+    let items = S.keepTree.items.get(rel) || [];
+    if (depth === 0 && filter) items = items.filter((i) => i.name.toLowerCase().includes(filter));
+    items.forEach((item) => {
+      frag.appendChild(keepTreeRow(item, depth));
+      if (item.is_dir && S.keepTree.open.has(item.rel)) walk(item.rel, depth + 1);
+    });
+  };
+  walk('', 0);
+  box.appendChild(frag);
+  $('#keep-tree-empty').classList.toggle('hidden', (S.keepTree.items.get('') || []).length > 0);
+}
+
 // ── Отрисовка: игроки ───────────────────────────────────────────
 
 function renderClients() {
@@ -755,7 +898,19 @@ function numericValue(input, max) {
 
 function bindEvents() {
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
-  $$('.seg').forEach((b) => b.addEventListener('click', () => showSeg(b.dataset.seg)));
+  $$('#page-players .seg').forEach((b) => b.addEventListener('click', () => showSeg(b.dataset.seg)));
+  $$('#mods-seg .seg').forEach((b) => b.addEventListener('click', () => showModsSeg(b.dataset.mseg)));
+
+  // моды: не перезаписывать у игроков
+  $('#keep-filter').addEventListener('input', (e) => { S.keepTree.filter = e.target.value.trim().toLowerCase(); renderKeepTree(); });
+  $('#btn-keep-mask').addEventListener('click', async () => {
+    const r = await callResult('add_keep_mask', $('#keep-mask').value);
+    if (r && r.ok) {
+      $('#keep-mask').value = '';
+      applyKeepResult(r);
+    }
+  });
+  $('#keep-mask').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-keep-mask').click(); });
 
   // обзор
   $('#btn-power').addEventListener('click', async () => {

@@ -63,6 +63,9 @@ class SyncController:
         self.server_manifest_hash = ""
         self.local_mods_map: dict[str, str] = {}
         self.servers: list[dict] = []
+        # «не перезаписывать»: файлы, оставленные как есть, хотя на сервере они другие
+        self.kept_files: list[str] = []
+        self.kept_by_mod: dict[str, int] = {}
 
         # защита от повторов
         self.fixing_extras = False
@@ -159,6 +162,11 @@ class SyncController:
     def base_url(self) -> str:
         return self._resolve_base(self.cfg.get("server_url", "").strip()).rstrip("/")
 
+    def sid_q(self) -> str:
+        """?steamid=… для торрента и манифеста: в режиме вайтлиста без него сервер отвечает 403."""
+        steamid = self.cfg.get("steamid", "").strip()
+        return f"?steamid={urllib.parse.quote(steamid)}" if steamid else ""
+
     # ------------------------------------------------------------------
     # состояние для интерфейса
     # ------------------------------------------------------------------
@@ -229,6 +237,7 @@ class SyncController:
             "game_running": is_game_running(),
             "actions": self.action_state(),
             "rows": self.build_rows(),
+            "local_keep": self.local_keep_state(),
         }
 
     def build_rows(self) -> list[dict]:
@@ -251,6 +260,7 @@ class SyncController:
                       if isinstance(x, dict)}
             del_ids = {str(x).strip() for x in self.last_diff.delete}
 
+        keep = self.local_keep()
         rows = []
         for mid in sorted(server_ids | local_ids, key=str.casefold):
             sh = str(server_map.get(mid, {}).get("hash", "")) if mid in server_map else ""
@@ -258,8 +268,12 @@ class SyncController:
 
             if mid in server_ids and mid in local_ids:
                 status = "rs_ok" if sh == lh else "rs_outdated"
+                if status == "rs_ok" and self.kept_by_mod.get(mid):
+                    status = "rs_kept"  # всё актуально, кроме файлов «не перезаписывать»
             elif mid in server_ids:
                 status = "rs_missing"
+            elif modsync_v2.keep_protects_top(mid, keep):
+                status = "rs_local"  # свой мод игрока: не переносится в disabled_mods
             else:
                 status = "rs_extra"
 
@@ -276,6 +290,7 @@ class SyncController:
                 "local_hash": lh,
                 "status": status,
                 "action": action,
+                "kept": int(self.kept_by_mod.get(mid, 0)),
             })
         return rows
 
@@ -571,12 +586,13 @@ class SyncController:
 
             bad_mods = set(qd["by_mod_missing"]) | set(qd["by_mod_changed"])
             self.local_mods_map = self._build_local_map(mods_root, mod_fp, bad_mods)
-            orphan_tops = sorted({p.split("/", 1)[0] for p in qd["orphans"]
-                                  if p.split("/", 1)[0] not in mod_fp})
+            orphan_tops = self._orphan_tops(qd, mod_fp)
+            self._store_kept(qd)
 
             self.log("[CHECK] Сканирование модов…")
             self.log(f"[V2] build {build['build_id']}: файлов не хватает {len(qd['missing'])}, "
-                     f"изменено {len(qd['changed'])}, лишних {len(qd['orphans'])}")
+                     f"изменено {len(qd['changed'])}, лишних {len(qd['orphans'])}"
+                     + (f", не перезаписано {len(qd['kept'])}" if qd["kept"] else ""))
 
             self.apply_diff({
                 "server_manifest_hash": build["build_id"],
@@ -592,7 +608,7 @@ class SyncController:
                 self._mark_build_applied(build["build_id"])
                 if self.cfg.get("p2p_share", True) and self.v2_engine is None:
                     try:
-                        torrent_bytes = modsync_v2.fetch_bytes(b + "/api/v2/torrent")
+                        torrent_bytes = modsync_v2.fetch_bytes(b + "/api/v2/torrent" + sid_q)
                         self.on_seed_ready(torrent_bytes, b, mods_dir)
                     except Exception as e:
                         self.log(f"[V2] не удалось получить торрент: {e}")
@@ -613,7 +629,190 @@ class SyncController:
             if total:
                 self.bus.status(self.tr("st_hashing", pct=int(done * 100 / total)))
         return modsync_v2.quick_local_diff(manifest, Path(mods_root), hash_cache=self.hash_cache,
-                                           progress_cb=progress)
+                                           progress_cb=progress, local_keep=self.local_keep())
+
+    def _orphan_tops(self, qd: dict, mod_fp: dict) -> list[str]:
+        """
+        Папки модов, которых нет на сервере. Имена сверяются без учёта регистра:
+        Windows их не различает, и мод «modx» при серверном «ModX» лишним не считается.
+        Свои моды игрока («не перезаписывать») сюда не попадают.
+        """
+        server = {name.casefold() for name in mod_fp}
+        keep = self.local_keep()
+        tops = {p.split("/", 1)[0] for p in qd["orphans"]}
+        return sorted((t for t in tops
+                       if t.casefold() not in server and not modsync_v2.keep_protects_top(t, keep)),
+                      key=str.casefold)
+
+    def _store_kept(self, qd: dict) -> None:
+        self.kept_files = list(qd.get("kept") or [])
+        self.kept_by_mod = dict(qd.get("by_mod_kept") or {})
+        self.bus.emit("local_keep", self.local_keep_state())
+
+    # ------------------------------------------------------------------
+    # «не перезаписывать»: свои моды и свои файлы игрока
+    # ------------------------------------------------------------------
+
+    def local_keep(self) -> list[str]:
+        return modsync_v2.normalize_keep_entries(self.cfg.get("local_keep") or [])
+
+    def effective_keep(self, manifest: dict | None = None) -> list[str]:
+        return modsync_v2.effective_keep(manifest if manifest is not None else self.v2_manifest,
+                                         self.local_keep())
+
+    def _server_index(self) -> tuple[set[str], set[str], list[str]] | None:
+        """Файлы и папки текущей сборки (в нижнем регистре) и её keep_local; None — сборка не получена."""
+        m = self.v2_manifest
+        if not m:
+            return None
+        files, dirs = set(), set()
+        for p in modsync_v2.manifest_paths(m):
+            files.add(p)
+            parts = p.split("/")
+            for i in range(1, len(parts)):
+                dirs.add("/".join(parts[:i]))
+        return files, dirs, modsync_v2.normalize_keep_entries(m.get("keep_local") or [])
+
+    def local_keep_state(self) -> dict:
+        """Отмеченные игроком пути для вкладки «Мои изменения»."""
+        idx = self._server_index()
+        mods_dir = self.cfg.get("mods_dir", "").strip()
+        entries = []
+        for rel in self.local_keep():
+            key = rel.casefold()
+            if idx is None:
+                on_server = None
+            else:
+                files, dirs, _ = idx
+                on_server = key in files or key in dirs
+            differs = sum(1 for f in self.kept_files
+                          if f.casefold() == key or f.casefold().startswith(key + "/"))
+            exists = bool(mods_dir) and (Path(mods_dir) / rel).exists()
+            entries.append({"rel": rel, "on_server": on_server, "differs": differs, "exists": exists})
+        return {
+            "entries": entries,
+            "server_keep": [] if idx is None else idx[2],
+            "manifest_known": idx is not None,
+        }
+
+    def local_tree(self, rel: str = "") -> dict:
+        """Содержимое папки внутри Mods для дерева «Мои изменения»."""
+        mods_dir = self.cfg.get("mods_dir", "").strip()
+        norm = modsync_v2.normalize_keep_entries([rel])
+        rel = norm[0] if norm else ""
+        if not mods_dir:
+            return {"rel": rel, "items": [], "error": "no_mods_dir"}
+        root = Path(mods_dir)
+        base = root / rel if rel else root
+        try:
+            base.resolve().relative_to(root.resolve())
+        except ValueError:
+            return {"rel": rel, "items": [], "error": "bad_path"}
+        idx = self._server_index()
+        keep = self.local_keep()
+        keep_keys = {k.casefold() for k in keep}
+        items = []
+        try:
+            children = sorted(base.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold()))
+        except OSError:
+            children = []
+        for p in children:
+            if not rel and p.name.lower() == "disabled_mods":
+                continue
+            if not rel and not p.is_dir():
+                continue  # файлы в корне Mods игра не читает
+            child = f"{rel}/{p.name}" if rel else p.name
+            key = child.casefold()
+            is_dir = p.is_dir()
+            if idx is None:
+                on_server = None
+                server_keep = False
+            else:
+                files, dirs, skeep = idx
+                on_server = key in (dirs if is_dir else files)
+                server_keep = modsync_v2.keep_match(child, skeep)
+            parent_marked = any(key.startswith(k + "/") for k in keep_keys)
+            differs = sum(1 for f in self.kept_files
+                          if f.casefold() == key or f.casefold().startswith(key + "/"))
+            try:
+                size = 0 if is_dir else p.stat().st_size
+            except OSError:
+                size = 0
+            items.append({
+                "name": p.name, "rel": child, "is_dir": is_dir, "size": size,
+                "on_server": on_server, "server_keep": server_keep,
+                "marked": key in keep_keys, "inherited": parent_marked,
+                "differs": differs,
+            })
+        return {"rel": rel, "items": items}
+
+    def set_local_keep(self, rel: str, on: bool) -> dict:
+        rel = str(rel or "").replace("\\", "/").strip("/ ")
+        if not rel:
+            return self.local_keep_state()
+        key = rel.casefold()
+        keep = self.local_keep()
+        if on:
+            # отмеченная папка покрывает всё внутри — вложенные записи лишние
+            keep = [k for k in keep if not k.casefold().startswith(key + "/")]
+            if not any(k.casefold() == key for k in keep):
+                keep.append(rel)
+        else:
+            keep = [k for k in keep if k.casefold() != key]
+        self.cfg["local_keep"] = modsync_v2.normalize_keep_entries(keep)
+        self.save_config()
+        self.log(f"[KEEP] {'+' if on else '-'} {rel}")
+        run_async(self._after_keep_change, name="keep-refresh", bus=self.bus)
+        return self.local_keep_state()
+
+    def restore_server_version(self, rel: str) -> dict:
+        """Снять отметку и сразу привести файлы к серверной версии."""
+        rel = str(rel or "").replace("\\", "/").strip("/ ")
+        key = rel.casefold()
+        keep = [k for k in self.local_keep()
+                if k.casefold() != key and not k.casefold().startswith(key + "/")]
+        self.cfg["local_keep"] = keep
+        self.save_config()
+        self.log(f"[KEEP] Вернуть серверную версию: {rel}")
+        prereq = self._check_prereqs()
+        if prereq is not None:
+            def worker():
+                if self._check_worker(*prereq, "manual") and self.last_diff and self.last_diff.download:
+                    if is_game_running():
+                        self.error(self.tr("err_game_running_apply"))
+                    else:
+                        self.download_bundle()
+            run_async(worker, name="keep-restore", bus=self.bus)
+        return self.local_keep_state()
+
+    def _after_keep_change(self) -> None:
+        """Пересчитать таблицу и перезапустить раздачу с новыми приоритетами файлов."""
+        mods_dir = self.cfg.get("mods_dir", "").strip()
+        manifest = self.v2_manifest
+        if manifest and mods_dir and not self.v2_updating and not self._is_busy:
+            try:
+                mods_root = Path(mods_dir)
+                qd = self._local_diff(manifest, mods_root)
+                mod_fp = mod_fingerprints(manifest)
+                bad_mods = set(qd["by_mod_missing"]) | set(qd["by_mod_changed"])
+                self.local_mods_map = self._build_local_map(mods_root, mod_fp, bad_mods)
+                self._store_kept(qd)
+                self.apply_diff({
+                    "server_manifest_hash": (self.v2_build or {}).get("build_id", ""),
+                    "download": [{"id": m} for m in sorted(bad_mods, key=str.casefold)],
+                    "delete": self._orphan_tops(qd, mod_fp),
+                    "_context": "internal",
+                })
+            except Exception as e:
+                self.log(f"[KEEP] пересчёт не удался: {e}")
+        else:
+            self.bus.emit("local_keep", self.local_keep_state())
+        # раздача держит старые приоритеты: при проверке кусков она перезаписала бы
+        # только что отмеченный файл — перезапускаем
+        if (not self.v2_updating and self.v2_engine is not None
+                and self.v2_engine.handle is not None and self.cfg.get("p2p_share", True)):
+            self.v2_engine.stop()
+            self.try_start_seed_engine()
 
     def _mark_build_applied(self, build_id: str) -> None:
         """
@@ -719,20 +918,24 @@ class SyncController:
             mods_root = Path(mods_dir)
             server_ids = {m.get("id") for m in self.server_mods
                           if isinstance(m, dict) and m.get("id")}
+            keep = self.local_keep()
 
             for mod_id in list(self.last_diff.delete):
+                if modsync_v2.keep_protects_top(str(mod_id), keep):
+                    continue
                 p = mods_root / str(mod_id)
                 if p.exists():
                     move_to_disabled(mods_root, p, "server_removed", self.log)
 
-            strict_cleanup_to_disabled(mods_root, server_ids, self.log)
+            strict_cleanup_to_disabled(mods_root, server_ids, self.log,
+                                       protected=lambda name: modsync_v2.keep_protects_top(name, keep))
 
             manifest = self.v2_manifest or {}
             qd = self._local_diff(manifest, mods_root)
             mod_fp = mod_fingerprints(manifest)
             bad_mods = set(qd["by_mod_missing"]) | set(qd["by_mod_changed"])
-            orphan_tops = sorted({p.split("/", 1)[0] for p in qd["orphans"]
-                                  if p.split("/", 1)[0] not in mod_fp})
+            orphan_tops = self._orphan_tops(qd, mod_fp)
+            self._store_kept(qd)
             self.local_mods_map = self._build_local_map(mods_root, mod_fp, bad_mods)
 
             self.apply_diff({
@@ -803,9 +1006,10 @@ class SyncController:
         self.set_busy(True)
         self.bus.status(self.tr("st_get_torrent"))
         try:
-            torrent_bytes = modsync_v2.fetch_bytes(base + "/api/v2/torrent")
+            torrent_bytes = modsync_v2.fetch_bytes(base + "/api/v2/torrent" + self.sid_q())
             engine.set_share(share)
-            engine.update(torrent_bytes, Path(mods_dir), base, share=share)
+            engine.update(torrent_bytes, Path(mods_dir), base, share=share,
+                          keep=self.effective_keep())
             self.bus.status(self.tr("st_checking"))
             # дальше прогресс отслеживает poll_timer
         except Exception as e:
@@ -849,7 +1053,8 @@ class SyncController:
         def refetch():
             try:
                 b = new_build or modsync_v2.fetch_json(base + "/api/v2/build")
-                m = json.loads(modsync_v2.fetch_bytes(base + "/api/v2/manifest").decode("utf-8"))
+                m = json.loads(modsync_v2.fetch_bytes(
+                    base + "/api/v2/manifest" + self.sid_q()).decode("utf-8"))
                 self.v2_build = b
                 self.v2_manifest = m
             except Exception as e:
@@ -996,9 +1201,11 @@ class SyncController:
         verified = False
         try:
             self.bus.status(self.tr("st_applying"))
-            modsync_v2.finalize_build(manifest, mods_dir, log_cb=self.log)
+            modsync_v2.finalize_build(manifest, mods_dir, log_cb=self.log,
+                                      local_keep=self.local_keep())
 
             qd = self._local_diff(manifest, mods_dir)
+            self._store_kept(qd)
             verified = not qd["need_update"]
             if qd["need_update"]:
                 self.log(f"[VERIFY] NOT OK: missing={len(qd['missing'])} "
@@ -1294,9 +1501,20 @@ class SyncController:
         if not b or not mods_dir:
             return
 
+        # без SteamID сервер в режиме вайтлиста отвечает 403 — раздача при старте не включалась
+        sid_q = self.sid_q()
+
         def worker():
             try:
-                torrent_bytes = modsync_v2.fetch_bytes(b + "/api/v2/torrent")
+                torrent_bytes = modsync_v2.fetch_bytes(b + "/api/v2/torrent" + sid_q)
+                # keep_local сервера нужен до старта раздачи: без него libtorrent при
+                # проверке кусков перезаписал бы файлы, которые игрок правит сам
+                if self.v2_manifest is None:
+                    try:
+                        self.v2_manifest = json.loads(
+                            modsync_v2.fetch_bytes(b + "/api/v2/manifest" + sid_q).decode("utf-8"))
+                    except Exception as e:
+                        self.log(f"[V2] манифест для раздачи не получен: {e}")
                 self.on_seed_ready(torrent_bytes, b, mods_dir)
             except Exception as e:
                 self.log(f"[V2] не удалось получить торрент: {e}")
@@ -1312,9 +1530,10 @@ class SyncController:
             if self.v2_engine is None:
                 self.v2_engine = modsync_v2.ClientEngine(listen_port=0, log_cb=self.log)
             # seed_mode=True: файлы только что проверены quick_local_diff,
-            # хэш-проверку libtorrent можно пропустить
+            # хэш-проверку libtorrent можно пропустить. Если есть файлы «не перезаписывать»,
+            # движок сам перейдёт на полную проверку с приоритетом 0 для них.
             self.v2_engine.update(torrent_bytes, Path(mods_dir), base_url,
-                                  share=True, seed_mode=True)
+                                  share=True, seed_mode=True, keep=self.effective_keep())
             self.log("[V2] P2P раздача запущена")
             self.poll_timer.start()
         except Exception as e:
